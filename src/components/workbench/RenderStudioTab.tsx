@@ -98,7 +98,7 @@ export function RenderStudioTab({
 
   const previewUrl = localSnapshotUrl ?? lastSnapshotUrl ?? null;
 
-  const specLine = `${design.code} · ${design.dimensions.width}×${design.dimensions.depth}×${design.dimensions.height} MM · DETENT STUDIO`;
+  const specLine = `${design.code} · ${design.dimensions.width}×${design.dimensions.depth}×${design.dimensions.height} MM · MAKEABLE`;
 
   const handleExport = async () => {
     setIsExporting(true);

@@ -107,7 +107,7 @@ function buildLiveCsv(
       esc(slot.why),
     ].join(",");
   });
-  return [`# Detent Live BOM — ${design.code} ${design.name}`, header, ...rows].join("\n");
+  return [`# Makeable Live BOM — ${design.code} ${design.name}`, header, ...rows].join("\n");
 }
 
 export function PartsBuyTab({

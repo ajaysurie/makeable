@@ -1188,7 +1188,7 @@ function GaugeAssembly({
       createAnalogDialTexture({
         unitLabel: design.features?.gaugeUnitLabel ?? "CM",
         scaleMax: design.features?.gaugeScaleMax ?? 100,
-        makerMark: `${design.code || "GG–02"} · DETENT`,
+        makerMark: `${design.code || "RD–02"} · MAKEABLE`,
       }),
     [design.features?.gaugeUnitLabel, design.features?.gaugeScaleMax, design.code],
   );

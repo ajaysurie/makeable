@@ -702,7 +702,7 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
           ctx.font = "600 22px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.textBaseline = "middle";
           ctx.fillText(
-            `DETENT STUDIO  ·  ${activeDesign.code.toUpperCase()}`,
+            `MAKEABLE STUDIO  ·  ${activeDesign.code.toUpperCase()}`,
             pad + innerPad + 24,
             pad + innerPad + 9,
           );

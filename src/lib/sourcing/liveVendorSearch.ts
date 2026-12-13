@@ -48,7 +48,7 @@ export const LIVE_VENDOR_META: Record<
   },
 };
 
-const USER_AGENT = "Mozilla/5.0 DetentHardwareStudio/1.0";
+const USER_AGENT = "Mozilla/5.0 MakeableHardwareStudio/1.0";
 const FETCH_TIMEOUT_MS = 6_000;
 const CACHE_TTL_MS = 15 * 60 * 1_000;
 const GBP_TO_USD = 1.27;

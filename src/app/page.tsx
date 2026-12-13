@@ -162,7 +162,7 @@ function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
   }
 }
 
-export default function DetentStudioPage() {
+export default function MakeableStudioPage() {
   const [viewMode, setViewMode] = useState<"gallery" | "studio">("gallery");
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [dismissedHints, setDismissedHints] = useState<Record<string, boolean>>({});
@@ -227,7 +227,9 @@ export default function DetentStudioPage() {
   // Load optional local BYOK, Hardware Drawer, Saved Objects, and deep-link query params once
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem("detent_byok_v1");
+      const saved =
+        window.localStorage.getItem("makeable_byok_v1") ??
+        window.localStorage.getItem("detent_byok_v1");
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<ByokSettings>;
         if (parsed.provider && typeof parsed.apiKey === "string") {
@@ -237,14 +239,18 @@ export default function DetentStudioPage() {
           });
         }
       }
-      const savedDrawer = window.localStorage.getItem("detent_hardware_drawer_v1");
+      const savedDrawer =
+        window.localStorage.getItem("makeable_hardware_drawer_v1") ??
+        window.localStorage.getItem("detent_hardware_drawer_v1");
       if (savedDrawer) {
         const parsedDrawer = JSON.parse(savedDrawer) as unknown;
         if (Array.isArray(parsedDrawer)) {
           setDrawerItems(parsedDrawer.filter((x): x is string => typeof x === "string"));
         }
       }
-      const savedFavs = window.localStorage.getItem("detent_saved_objects_v1");
+      const savedFavs =
+        window.localStorage.getItem("makeable_saved_objects_v1") ??
+        window.localStorage.getItem("detent_saved_objects_v1");
       if (savedFavs) {
         const parsedFavs = JSON.parse(savedFavs) as unknown;
         if (Array.isArray(parsedFavs)) {
@@ -277,7 +283,7 @@ export default function DetentStudioPage() {
         ? prev.filter((item) => item !== id)
         : [...prev, id];
       try {
-        window.localStorage.setItem("detent_saved_objects_v1", JSON.stringify(next));
+        window.localStorage.setItem("makeable_saved_objects_v1", JSON.stringify(next));
       } catch {
         // Ignore storage failures
       }
@@ -309,7 +315,7 @@ export default function DetentStudioPage() {
         ? prev.filter((item) => item !== title)
         : [...prev, title];
       try {
-        window.localStorage.setItem("detent_hardware_drawer_v1", JSON.stringify(next));
+        window.localStorage.setItem("makeable_hardware_drawer_v1", JSON.stringify(next));
       } catch {
         // Ignore storage failures
       }
@@ -320,7 +326,7 @@ export default function DetentStudioPage() {
   const handleChangeByok = useCallback((next: ByokSettings) => {
     setByok(next);
     try {
-      window.localStorage.setItem("detent_byok_v1", JSON.stringify(next));
+      window.localStorage.setItem("makeable_byok_v1", JSON.stringify(next));
     } catch {
       // Ignore storage failures
     }
@@ -930,7 +936,7 @@ export default function DetentStudioPage() {
             </svg>
           </span>
           <span className="font-display text-[15px] font-semibold tracking-[-0.04em] text-[#232421] leading-none max-[1380px]:hidden">
-            DETENT
+            MAKEABLE
           </span>
         </button>
 

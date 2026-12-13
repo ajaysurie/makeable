@@ -155,7 +155,7 @@ export function WiringPcbTab({
 
   const handleDownloadPcbManifest = () => {
     const manifest = {
-      generator: "Detent Hardware Studio",
+      generator: "Makeable Hardware Studio",
       status: "unverified-until-first-article",
       device: {
         code: design.code,

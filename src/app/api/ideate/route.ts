@@ -316,13 +316,13 @@ function buildIdeationSystemPrompt(): string {
     (a) => `- ${a.id}: ${a.name} (${a.tagline})`
   ).join("\n");
 
-  return `You are Detent's Hardware Superpowers Ideation Director.
+  return `You are Makeable's Hardware Superpowers Ideation Director.
 Your job is to help everyday creators discover what $7–$48 off-the-shelf electronics can actually do, and turn their spark into 3 WILDLY DISTINCT, unforgettable physical product concepts.
 
 STRICT CREATIVE RULES:
 - NEVER name anything "Side Quest" or "SQ-01".
 - NEVER default to 3 boring variations of "a ceramic rectangle with an OLED and a knob".
-- Actively use ALL 8 physical silhouettes Detent can fabricate, especially the 4 non-box sculptural forms:
+- Actively use ALL 8 physical silhouettes Makeable can fabricate, especially the 4 non-box sculptural forms:
   * "lantern" — Tall fluted opal ambient light/countdown/breath tower resting on a turned pedestal (Ø78 × 142mm, screenless glow column).
   * "gauge" — Upright circular analog servo-needle instrument on tiny folded brass feet (Ø118 × 36mm, vintage voltmeter feel, zero screen).
   * "tray" — Ultra-low concave ceramic landing dish, smart coaster, or valet tray with central optical eye and hidden inner glow ring (Ø116 × 16mm).

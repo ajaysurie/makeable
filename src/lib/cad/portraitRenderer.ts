@@ -419,7 +419,7 @@ function buildGaugePortraitObject(
   const dialTex = createAnalogDialTexture({
     unitLabel: design.features?.gaugeUnitLabel ?? "CM",
     scaleMax: design.features?.gaugeScaleMax ?? 100,
-    makerMark: `${design.code || "GG–02"} · DETENT`,
+    makerMark: `${design.code || "RD–02"} · MAKEABLE`,
   });
   const faceGeo = trackGeo(
     disp,

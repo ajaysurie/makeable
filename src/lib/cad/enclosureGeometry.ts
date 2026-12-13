@@ -993,7 +993,7 @@ export function exportEnclosureStlBlob(
     for (const g of toExport) g.dispose();
   }
 
-  const header = `DETENT CAD ${design.code} ${design.form.toUpperCase()} ${part.toUpperCase()} ${design.dimensions.width}x${design.dimensions.depth}x${design.dimensions.height}mm`;
+  const header = `MAKEABLE CAD ${design.code} ${design.form.toUpperCase()} ${part.toUpperCase()} ${design.dimensions.width}x${design.dimensions.depth}x${design.dimensions.height}mm`;
   const blob = serializeGeometryToBinaryStl(combined, header);
   combined.dispose();
   return blob;
@@ -1001,7 +1001,7 @@ export function exportEnclosureStlBlob(
 
 function generateNonBoxOpenScadSource(design: DeviceDesign): string {
   const header = `// ============================================================================
-// DETENT PARAMETRIC ENCLOSURE — ${design.name} (${design.code})
+// MAKEABLE PARAMETRIC ENCLOSURE — ${design.name} (${design.code})
 // Form Factor : ${design.form.toUpperCase()}
 // Print Spec  : ${design.printFilament} · 0.20mm layer height · 15% gyroid infill
 // Units       : Millimeters (mm)
@@ -1243,7 +1243,7 @@ export function generateOpenScadSource(design: DeviceDesign): string {
     : 0;
 
   return `// ============================================================================
-// DETENT PARAMETRIC ENCLOSURE — ${design.name} (${design.code})
+// MAKEABLE PARAMETRIC ENCLOSURE — ${design.name} (${design.code})
 // Form Factor : ${design.form.toUpperCase()}
 // Print Spec  : ${design.printFilament} · 0.20mm layer height · 15% gyroid infill
 // Units       : Millimeters (mm)

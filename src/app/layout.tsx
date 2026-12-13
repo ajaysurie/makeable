@@ -21,9 +21,9 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Detent — Twist an idea until it clicks. Then build it.",
+  title: "Makeable — Imagine real hardware. Build it this weekend.",
   description:
-    "Industrial design studio for vibe hardware. Ideate physical gadgets, explore real 3D internals, export 3D-printable STL/OpenSCAD shells, and buy the real parts.",
+    "Explore real physical hardware objects, twist ideas in live 3D, buy minimal Stage 1 desk-proof parts in stock, and export ready-to-print 3MF/STL shells.",
 };
 
 export default function RootLayout({

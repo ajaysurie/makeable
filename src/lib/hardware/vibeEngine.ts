@@ -885,7 +885,7 @@ export function dealSparkConcepts(
 }
 
 export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): DeviceDesign {
-  const firstWord = parentA.name.split(/\s+/)[0] || "Detent";
+  const firstWord = parentA.name.split(/\s+/)[0] || "Makeable";
   const secondWord =
     parentB.name.split(/\s+/).slice(-1)[0] ||
     parentB.name.split(/\s+/)[0] ||
@@ -1093,7 +1093,7 @@ export function synthesizeLocalDesign(
   const isFocus = /\b(focus|pomodoro|desk|deep\s*work|chess|study|zen|calm|monolith|meditat|breath|standup)\b/.test(q);
   const isTabletop = /\b(dice|dnd|rpg|habit|tally|counter|streak|game|pet|kid|kids|adventure|walk)\b/.test(q);
 
-  let name = "Detent Object";
+  let name = "Makeable Object";
   let categoryLabel = "BESPOKE INSTRUMENT";
   let headline = "READY 01";
   let subline = "PHYSICAL RITUAL";
@@ -1602,7 +1602,7 @@ export function synthesizeLocalDesign(
     const titleWords = meaningfulWords
       .slice(0, 2)
       .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
-    name = titleWords.length > 0 ? titleWords.join(" ") : "Detent Unit";
+    name = titleWords.length > 0 ? titleWords.join(" ") : "Makeable Unit";
     headline = name.toUpperCase().slice(0, 16);
     subline = (meaningfulWords.slice(2, 5).join(" ") || "CUSTOM BUILD")
       .toUpperCase()
@@ -1932,7 +1932,7 @@ export function synthesizeLocalDesign(
         ? 64
         : 66,
     honestLimits: [
-      "Synthesized locally from Detent's verified module catalog — inspect Compatibility & Live Shop before ordering.",
+      "Synthesized locally from Makeable's verified module catalog — inspect Compatibility & Live Shop before ordering.",
       !displayEnabled
         ? "Screenless build keeps attention in the room — tune LED diffuser thickness (2–3mm) so light spreads evenly."
         : displayTech === "eink"

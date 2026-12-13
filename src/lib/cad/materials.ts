@@ -634,7 +634,7 @@ export function getPcbTextures(): {
 
       ctx.fillStyle = "rgba(238, 240, 233, 0.85)";
       ctx.font = "600 26px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText("DETENT REV.A", 116, 466);
+      ctx.fillText("MAKEABLE REV.A", 116, 466);
       ctx.font = "500 16px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = "rgba(238, 240, 233, 0.62)";
       ctx.fillText("3V3 · I2C STEMMA · ENIG 2U\"", 116, 492);
@@ -749,7 +749,7 @@ export function getPeiPlateTextures(): {
       ctx.font = "500 16px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = "rgba(238, 214, 156, 0.48)";
       ctx.fillText("TEXTURED PEI · PLA 60°C · PETG 75°C", 44, size - 44);
-      ctx.fillText("DETENT SLICER PLATE", size - 252, 54);
+      ctx.fillText("MAKEABLE SLICER PLATE", size - 278, 54);
     }
 
     cache.peiColor = configureTexture(
@@ -815,7 +815,7 @@ export function getScaleCardTexture(): THREE.CanvasTexture | undefined {
       ctx.fillStyle = "#696A62";
       ctx.font = "500 15px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillText("ISO/IEC 7810 ID-1 · 85.60 × 53.98 MM", 30, h - 34);
-      ctx.fillText("DETENT STUDIO REFERENCE", 30, 88);
+      ctx.fillText("MAKEABLE STUDIO REFERENCE", 30, 88);
     }
 
     cache.scaleCardColor = configureTexture(
@@ -1207,7 +1207,7 @@ export function createAnalogDialTexture(
 
   const unitLabel = (opts?.unitLabel ?? "CM").trim().toUpperCase().slice(0, 10);
   const scaleMax = opts?.scaleMax && opts.scaleMax > 0 ? opts.scaleMax : 100;
-  const makerMark = (opts?.makerMark ?? "DETENT · NO. 02").trim().toUpperCase().slice(0, 24);
+  const makerMark = (opts?.makerMark ?? "MAKEABLE · NO. 02").trim().toUpperCase().slice(0, 24);
   const key = `${unitLabel}|${scaleMax}|${makerMark}`;
 
   if (!cache.analogDials) {

@@ -1176,13 +1176,13 @@ export function ExploreGallery({
       {/* Top Sticky Exhibition Navigation Bar (56px phone / 64px tablet / 72px desktop) */}
       <header className="sticky top-0 z-30 w-full max-w-full overflow-x-hidden border-b border-[#232421]/[0.08] bg-[#E8E6E0]/88 backdrop-blur-md">
         <div className="mx-auto flex h-[56px] w-full max-w-[1560px] items-center justify-between gap-1.5 px-3 sm:gap-3 sm:px-4 md:h-[64px] md:px-7 lg:h-[72px] lg:px-[clamp(28px,5vw,88px)]">
-          {/* Left: Detent Brand Mark */}
+          {/* Left: Makeable Brand Mark */}
           <button
             type="button"
             onClick={handleBrandClick}
-            aria-label="Detent — Explore Objects"
+            aria-label="Makeable — Explore Objects"
             className="group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1 pl-1 pr-1 transition hover:bg-[#F6F5F0]/75 min-[410px]:pr-2 sm:gap-2.5 cursor-pointer"
-            title="Detent — Explore Objects"
+            title="Makeable — Explore Objects"
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#232421]/15 bg-[#F6F5F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_rgba(35,36,33,0.08)]">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -1206,7 +1206,7 @@ export function ExploreGallery({
               </svg>
             </span>
             <span className="font-display text-[15px] font-semibold tracking-[-0.04em] text-[#232421] leading-none max-[410px]:hidden">
-              DETENT
+              MAKEABLE
             </span>
           </button>
 

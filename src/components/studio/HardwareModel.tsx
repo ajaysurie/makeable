@@ -2370,7 +2370,7 @@ function createThermalPaperTexture(ticketNumber: number): THREE.CanvasTexture | 
 
   ctx.fillStyle = "#6C685F";
   ctx.font = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText("DETENT · 58MM THERMAL · NO CLOUD", pad, 190);
+  ctx.fillText("MAKEABLE · 58MM THERMAL · NO CLOUD", pad, 190);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

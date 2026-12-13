@@ -158,12 +158,12 @@ function buildCatalogPromptSummary(): string {
 }
 
 function buildSystemPrompt(): string {
-  return `You are Detent's industrial-design and embedded-hardware architect.
+  return `You are Makeable's industrial-design and embedded-hardware architect.
 Turn the user's gadget idea into a buildable, bold, honest off-the-shelf hardware specification as strict JSON ONLY (no markdown prose outside the JSON object).
 
 Creative & anti-generic rules:
 - NEVER name anything "Side Quest" or "SQ-01".
-- Do NOT default every device to a rectangular box with an OLED and a knob! Detent supports ALL 8 distinct physical silhouettes — actively choose a non-box architectural form whenever it fits the concept better:
+- Do NOT default every device to a rectangular box with an OLED and a knob! Makeable supports ALL 8 distinct physical silhouettes — actively choose a non-box architectural form whenever it fits the concept better:
   * "lantern" — Tall fluted opal ambient light/countdown/breath tower on a turned pedestal (Ø68–100mm × H110–185mm, nominal 78×78×142, wall 2.4; screenless; features.hasFlutedChimney: true, fluteCount: 16–48; uses neopixel-stick-8 / mpu6050-imu).
   * "gauge" — Upright circular analog servo-needle instrument on folded brass feet (Ø100–155mm × D36–50mm, nominal 118×36×118, wall 2.4; screenless; features.hasServoNeedle: true, standAngleDeg: 0–18, gaugeUnitLabel, gaugeScaleMax; uses micro-servo-sg90).
   * "tray" — Ultra-low concave landing dish, coaster, or valet tray with central optical eye and glowing inner bevel ring (Ø96–150mm × H16–28mm, nominal 116×116×16, wall 2.0; screenless; features.hasThermalRing: true, dishDepthMm: 2–6; uses mlx90614-ir-temp + neopixel-ring-24).
@@ -859,7 +859,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       design: localFallback,
       mode: "local",
-      note: "Synthesized locally with Detent's verified hardware catalog (add an API key or run local Ollama for live LLM synthesis).",
+      note: "Synthesized locally with Makeable's verified hardware catalog (add an API key or run local Ollama for live LLM synthesis).",
     });
   }
 
@@ -892,7 +892,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       design,
       mode: auth.provider,
-      note: `Synthesized via ${auth.provider} and validated against Detent's component catalog.`,
+      note: `Synthesized via ${auth.provider} and validated against Makeable's component catalog.`,
     });
   } catch (err) {
     const reason = err instanceof Error ? err.message : "Upstream provider unavailable";

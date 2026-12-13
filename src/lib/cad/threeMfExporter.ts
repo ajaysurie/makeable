@@ -357,8 +357,8 @@ export function exportBambuThreeMfBlob(design: DeviceDesign): Blob {
 
   const metadataLines = [
     `  <metadata name="Title">${escapeXml(`${design.name} (${design.code})`)}</metadata>`,
-    `  <metadata name="Designer">Detent Studio</metadata>`,
-    `  <metadata name="Application">Detent CAD Pipeline</metadata>`,
+    `  <metadata name="Designer">Makeable Studio</metadata>`,
+    `  <metadata name="Application">Makeable CAD Pipeline</metadata>`,
     `  <metadata name="FormFactor">${escapeXml(design.form)}</metadata>`,
     `  <metadata name="PackAxis">${packing.packAxis}</metadata>`,
     `  <metadata name="Filament">${escapeXml(design.printFilament)}</metadata>`,
@@ -620,7 +620,7 @@ export function exportFitTestCouponStlBlob(design: DeviceDesign): Blob {
     merged.translate(0, 0, -merged.boundingBox.min.z);
   }
 
-  const label = `DETENT FIT COUPON ${design.code} 58x28x6.5mm M2.5(3.9/4.0/4.1) USBC${includeMagnetPocket ? " N52" : ""}`;
+  const label = `MAKEABLE FIT COUPON ${design.code} 58x28x6.5mm M2.5(3.9/4.0/4.1) USBC${includeMagnetPocket ? " N52" : ""}`;
   const blob = serializeZUpGeometryToBinaryStl(merged, label);
   merged.dispose();
   return blob;

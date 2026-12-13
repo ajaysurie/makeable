@@ -1,16 +1,15 @@
-# Detent
+# Makeable
 
-**Twist an idea until it clicks. Then build it.**
+**Imagine real hardware. Build it this weekend.**
 
-Detent is an industrial design studio for vibe hardware. Start from a fuzzy spark, twist tactile dials, or paste a messy brainstorm — then inspect a live interactive 3D physical prototype, pull apart its internals with an exploded assembly fader, verify real off-the-shelf component compatibility, export 3D-printable `.STL` and parametric OpenSCAD shells, and check out with a real bill of materials.
+Makeable is a visual studio for dreaming up and building real physical objects — reading lamps, rain-warning needle dials, color-stealing musical wands, thermal coffee coasters, mini receipt printers, NFC story players, and pocket synths. Browse 10 physical forms, remix any of them with one click, test the minimal plug-in electronics bare on your desk first (**Stage 1 Desk Proof**), then export verified 2-manifold `.3MF` / `.STL` / `.SCAD` shells for your 3D printer (**Stage 2**) or consolidate onto a custom PCB (**Stage 3**).
 
-## What makes Detent different
+## Highlights
 
-- **Ceramic Workbench 3D Studio** — Warm architectural lighting, procedural PBR materials (ceramic, bead-blasted aluminum, 3D-printed matte PLA with layer lines, frosted translucent polycarbonate revealing the internal PCB, oiled walnut), live animated OLED / e-ink / IPS screen textures, and direct on-device interaction (turn the 3D encoder knob and press physical keys right on the canvas).
-- **Spark & Remix Ideation** — Solves blank-canvas paralysis with four orthogonal Vibe Dials (*Where it lives*, *How it feels*, *Build depth*, *Brain & radios*), Lock & Roll, crossbreeding any two starter blueprints, Kid-Safe 6+ mode, a Brainstorm Note extractor, and optional frontier LLM synthesis (BYOK or `.env.local`).
-- **Exploded Assembly & Bidirectional BOM** — Scrub from assembled (`0%`) to fully exploded (`100%`) to inspect every layer from keycaps and faceplate down to the matte-black FR4 PCB, foil LiPo pouch, and M2.5 brass heat-set inserts. Hovering or clicking any 3D part highlights its exact BOM row and supplier details.
-- **Honest Streamlined Buying** — Real maker components (Adafruit, DigiKey, Seeed, M5Stack, Waveshare, Amazon), real hardware compatibility rules (I2C address clashes, battery rail power routing, magnet-vs-compass spacing, enclosure cavity fit), Fewest Boxes vs Lowest Price grouping, DigiKey bulk BOM paste lists, CSV export, and an Off-the-Shelf vs Custom AI Carrier PCB comparison.
-- **Real 3D-Printable Exports** — Switch to Print Bed mode to lay both shell halves flat on a virtual PEI plate, then download real millimeter-scale binary `.STL` files (Top, Bottom, Combined) and parametric `.SCAD` OpenSCAD source.
+- **Explore Objects Visual Gallery** — Opens on 10 physical objects across 6 worlds (*Light & Atmosphere*, *Kinetic & Mechanical*, *Smart Surfaces*, *Paper & Ink*, *Pocket & Field*, *Sound & Play*) with offscreen-rendered studio portraits and plain-English descriptions.
+- **One-Click "Twist This" Live 3D Remixes** — Expand any card inline to make it kinetic, make it screenless/quieter, adapt it for a 6-year-old, wall-mount it, or crossbreed two objects together before opening in 3D Studio.
+- **Stage 1 Desk Proof → Stage 2 Printed Shell → Stage 3 Custom PCB** — Test any idea bare over USB-C for ~$20–$45 before printing a single gram, with live 4-vendor in-stock cart filtering (`Adafruit`, `M5Stack`, `Pimoroni`, `LilyGO`), starter CircuitPython code, and an interactive "Worth printing?" checklist.
+- **Interactive 3D Studio & Verified Fabrication** — 8 procedural physical silhouettes (`lantern`, `gauge`, `wand`, `tray`, `field`, `desk`, `dial`, `tile`), direct on-canvas interactions, exploded assemblies, a 10-check FDM physics linter with real welded-edge 2-manifold checks, Bambu multi-body `.3MF` export, and an 8-minute fit-test coupon `.STL`.
 
 ## Run locally
 
@@ -23,7 +22,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Optional AI synthesis & concept art
 
-Detent works completely out of the box with its built-in hardware synthesis and parametric CAD engine. To connect a live LLM for freeform custom hardware generation, either set an API key in `.env.local`:
+Makeable works out of the box with its built-in hardware synthesis and parametric CAD engine. To connect a live LLM for freeform custom hardware generation, set an API key in `.env.local`:
 
 ```bash
 OPENAI_API_KEY=...

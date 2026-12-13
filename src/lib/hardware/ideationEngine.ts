@@ -91,7 +91,7 @@ function slugify(name: string): string {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 32) || "detent-concept"
+      .slice(0, 32) || "makeable-concept"
   );
 }
 
