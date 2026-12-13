@@ -60,6 +60,7 @@ export const TWIST_MUTATIONS: TwistMutationMeta[] = [
 
 interface CuratedCrossbreedSpec {
   partnerId: string;
+  literalTitle: string;
   hook: string;
   summary: string;
   addedPartNote: string;
@@ -68,131 +69,152 @@ interface CuratedCrossbreedSpec {
 const CURATED_CROSSBREED_PAIRS: Record<string, CuratedCrossbreedSpec> = {
   wane: {
     partnerId: "magpie",
-    hook: "Stand Wane on any object to steal its pigment into the whole fluted glow column",
+    literalTitle: "Color-Stealing Reading Lamp",
+    hook: "Set Flip Lamp on any object to steal its color into the whole fluted glow column",
     summary:
-      "Stand Wane on any object to steal its pigment into the whole fluted glow column.",
+      "Set Flip Lamp on any object to steal its color into the whole fluted glow column.",
     addedPartNote: "+ TCS34725 color eye",
   },
   omen: {
     partnerId: "sip",
-    hook: "Park your mug beside Omen and the vermilion needle sweeps HOT · SIP · COLD",
+    literalTitle: "Mug-Temp & Weather Needle",
+    hook: "Park your mug beside Rain Dial and the vermilion needle sweeps HOT · SIP · COLD",
     summary:
-      "Park your mug beside Omen and the vermilion needle sweeps HOT · SIP · COLD.",
+      "Park your mug beside Rain Dial and the vermilion needle sweeps HOT · SIP · COLD.",
     addedPartNote: "+ MLX90614 IR eye",
   },
   sip: {
     partnerId: "omen",
-    hook: "Sip's ceramic halo fills as rain approaches — knock the table to check",
+    literalTitle: "Rain-Warning Coffee Coaster",
+    hook: "Coffee Coaster's ceramic halo fills as rain approaches — knock the table to check",
     summary:
-      "Sip's ceramic halo fills as rain approaches — knock the table to check.",
+      "Coffee Coaster's ceramic halo fills as rain approaches — knock the table to check.",
     addedPartNote: "+ knock IMU & rain feed",
   },
   magpie: {
     partnerId: "loom",
-    hook: "Every stolen color plays a four-voice chord through Magpie's tail speaker",
+    literalTitle: "Color-Stealing 4-Chord Stick",
+    hook: "Every stolen color plays a four-voice chord through Color Wand's tail speaker",
     summary:
-      "Every stolen color plays a four-voice chord through Magpie's tail speaker.",
+      "Every stolen color plays a four-voice chord through Color Wand's tail speaker.",
     addedPartNote: "+ 4 chord pads",
   },
   hearth: {
     partnerId: "sip",
-    hook: "Set your mug on Hearth's frosted tile — its warm wash shifts from amber hot to ready",
+    literalTitle: "Radar Glow & Mug-Temp Pad",
+    hook: "Set your mug on Presence Light's frosted tile — its warm wash shifts from amber hot to ready",
     summary:
-      "Set your mug on Hearth's frosted tile — its warm wash shifts from amber hot to ready.",
+      "Set your mug on Presence Light's frosted tile — its warm wash shifts from amber hot to ready.",
     addedPartNote: "+ MLX90614 IR eye",
   },
   loom: {
     partnerId: "magpie",
-    hook: "Touch Loom to any paint, leaf, or book spine to retune its four chord keys by hue",
+    literalTitle: "Color-Tuned 4-Key Chord Synth",
+    hook: "Touch Chord Pad to any paint, leaf, or book spine to retune its four chord keys by color",
     summary:
-      "Touch Loom to any paint, leaf, or book spine to retune its four chord keys by hue.",
+      "Touch Chord Pad to any paint, leaf, or book spine to retune its four chord keys by color.",
     addedPartNote: "+ TCS34725 color eye",
   },
   touchstone: {
     partnerId: "chit",
-    hook: "Drop a wooden token on Touchstone to hear the story and print a 58mm paper keepsake",
+    literalTitle: "NFC Story & Receipt Keepsake Dock",
+    hook: "Drop a wooden token on Story Dock to hear the story and print a 58mm paper keepsake",
     summary:
-      "Drop a wooden token on Touchstone to hear the story and print a 58mm paper keepsake.",
+      "Drop a wooden token on Story Dock to hear the story and print a 58mm paper keepsake.",
     addedPartNote: "+ 58mm thermal printer",
   },
   chit: {
     partnerId: "touchstone",
-    hook: "Tap a wooden NFC token onto Chit's top deck to speak and print its dedicated slip",
+    literalTitle: "NFC Token Receipt & Voice Printer",
+    hook: "Tap a wooden NFC token onto Chit Printer's top deck to speak and print its dedicated slip",
     summary:
-      "Tap a wooden NFC token onto Chit's top deck to speak and print its dedicated slip.",
+      "Tap a wooden NFC token onto Chit Printer's top deck to speak and print its dedicated slip.",
     addedPartNote: "+ NFC reader & I2S speaker",
   },
   plinth: {
     partnerId: "omen",
-    hook: "A physical brass needle sweeps remaining focus minutes alongside Plinth's e-ink face",
+    literalTitle: "e-Ink & Brass-Needle Focus Timer",
+    hook: "A physical brass needle sweeps remaining focus minutes alongside Focus Wedge's e-Ink face",
     summary:
-      "A physical brass needle sweeps remaining focus minutes alongside Plinth's e-ink face.",
+      "A physical brass needle sweeps remaining focus minutes alongside Focus Wedge's e-Ink face.",
     addedPartNote: "+ SG90 brass needle",
   },
   beacon: {
     partnerId: "wane",
-    hook: "Beacon's warm light spine swells as teammates enter LoRa range — flip to ping camp",
+    literalTitle: "Glowing Off-Grid LoRa Pager",
+    hook: "Trail Pager's warm light spine swells as teammates enter LoRa range — flip to ping camp",
     summary:
-      "Beacon's warm light spine swells as teammates enter LoRa range — flip to ping camp.",
+      "Trail Pager's warm light spine swells as teammates enter LoRa range — flip to ping camp.",
     addedPartNote: "+ RGBW glow spine & flip IMU",
   },
 };
 
 interface PartnerContributionSpec {
   partNote: string;
+  literalSuffix: string;
   describeOnHost: (hostName: string, hostForm: FormFactorId) => string;
 }
 
 const PARTNER_PHYSICAL_CONTRIBUTION: Record<string, PartnerContributionSpec> = {
   wane: {
     partNote: "+ warm glow & flip IMU",
+    literalSuffix: "Reading Glow",
     describeOnHost: (hostName) =>
       `Flip ${hostName} over to pour a 20-minute warm RGBW countdown along its shell.`,
   },
   omen: {
     partNote: "+ SG90 needle & knock IMU",
+    literalSuffix: "Rain Needle",
     describeOnHost: (hostName) =>
       `Knock ${hostName} twice to sweep its grafted SG90 brass needle to live rain timing.`,
   },
   magpie: {
     partNote: "+ TCS34725 color eye",
+    literalSuffix: "Color Sensor",
     describeOnHost: (hostName) =>
-      `Touch ${hostName} against any surface to steal its pigment through Magpie's TCS34725 eye.`,
+      `Touch ${hostName} against any surface to steal its color through Color Wand's TCS34725 eye.`,
   },
   sip: {
     partNote: "+ MLX90614 IR eye",
+    literalSuffix: "Mug-Temp Eye",
     describeOnHost: (hostName) =>
-      `${hostName} measures contactless mug and surface heat through Sip's MLX90614 IR eye.`,
+      `${hostName} measures contactless mug and surface heat through Coffee Coaster's MLX90614 IR eye.`,
   },
   chit: {
     partNote: "+ 58mm thermal printer",
+    literalSuffix: "Receipt Printer",
     describeOnHost: (hostName) =>
       `${hostName} feeds an ink-free 58mm thermal paper slip on every trigger.`,
   },
   touchstone: {
     partNote: "+ NFC reader & I2S speaker",
+    literalSuffix: "NFC Audio",
     describeOnHost: (hostName) =>
       `Tap wooden NTAG215 tokens onto ${hostName} to switch rituals or play spoken audio.`,
   },
   beacon: {
     partNote: "+ 915MHz LoRa radio",
+    literalSuffix: "LoRa Radio",
     describeOnHost: (hostName) =>
       `${hostName} sends 2-mile off-grid 915MHz LoRa pings to sibling units without Wi-Fi.`,
   },
   hearth: {
     partNote: "+ 24GHz mmWave radar",
+    literalSuffix: "Presence Radar",
     describeOnHost: (hostName) =>
-      `${hostName} wakes silently as you enter the room via Hearth's 24GHz presence radar.`,
+      `${hostName} wakes silently as you enter the room via Presence Light's 24GHz presence radar.`,
   },
   loom: {
     partNote: "+ 4 chord pads",
+    literalSuffix: "4-Chord Synth",
     describeOnHost: (hostName) =>
       `${hostName} answers every trigger with four-voice polyphonic synth chords over I2S audio.`,
   },
   plinth: {
     partNote: "+ haptic detent dial",
+    literalSuffix: "Focus Dial",
     describeOnHost: (hostName) =>
-      `${hostName} gains Plinth's weighted focus detents and silent DRV2605L haptic ticks.`,
+      `${hostName} gains Focus Wedge's weighted focus detents and silent DRV2605L haptic ticks.`,
   },
 };
 
@@ -389,7 +411,24 @@ function cloneDesign(design: DeviceDesign): DeviceDesign {
       : undefined,
     honestLimits: [...design.honestLimits],
     appliedTwists: design.appliedTwists ? [...design.appliedTwists] : undefined,
+    stage1Tests: design.stage1Tests ? [...design.stage1Tests] : undefined,
   };
+}
+
+function getBaseLiteralTitle(design: DeviceDesign): string {
+  if (design.literalTitle && design.literalTitle.trim().length > 0) {
+    return design.literalTitle.trim();
+  }
+  return design.categoryLabel
+    .toLowerCase()
+    .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+function withLiteralPrefix(base: string, prefix: string): string {
+  if (base.toLowerCase().startsWith(prefix.toLowerCase())) {
+    return base;
+  }
+  return `${prefix} ${base}`;
 }
 
 function getBaseId(designId: string): string {
@@ -567,6 +606,10 @@ export function applyTwistMutation(
       next.features.gaugeUnitLabel = next.features.gaugeUnitLabel ?? scale.unit;
       next.features.gaugeScaleMax = next.features.gaugeScaleMax ?? scale.max;
       next.physicalTag = withTagSuffix(next.physicalTag, "SERVO");
+      next.literalTitle = withLiteralPrefix(
+        getBaseLiteralTitle(next),
+        "Servo-Needle",
+      );
       next.tagline = `${next.tagline.replace(/\.$/, "")} — paired with a sweeping SG90 brass indicator needle.`;
       next.productBrief.howItWorks = appendUnique(
         next.productBrief.howItWorks,
@@ -610,6 +653,16 @@ export function applyTwistMutation(
       next.physicalTag = "NO SCREEN · SERVO";
       next.galleryHook = "Sweep every reading in brass";
       next.categoryLabel = "KINETIC SERVO DIAL";
+      const strippedKineticBase = removedPrinter
+        ? "Daily Task Dial"
+        : getBaseLiteralTitle(next)
+            .replace(/\b(e-?ink|oled|ips|screen)\b\s*/gi, "")
+            .replace(/\s{2,}/g, " ")
+            .trim();
+      next.literalTitle = withLiteralPrefix(
+        strippedKineticBase || "Analog Gauge",
+        "Servo-Needle",
+      );
       next.tagline = `${next.name} reimagined as an upright analog dial — a silent SG90 brass needle replaces pixels with physical motion.`;
       next.productBrief.antiFeatures = appendUnique(
         next.productBrief.antiFeatures,
@@ -652,6 +705,10 @@ export function applyTwistMutation(
         next.modules.sensorIds = next.modules.sensorIds.filter((id) => id !== "neopixel-stick-8");
       }
       next.physicalTag = withTagSuffix(next.physicalTag, "QUIETER");
+      next.literalTitle = withLiteralPrefix(
+        getBaseLiteralTitle(next),
+        "Quiet-Pulse",
+      );
       next.galleryHook =
         next.form === "gauge"
           ? "Knocks its answer like wood"
@@ -727,6 +784,14 @@ export function applyTwistMutation(
 
       next.physicalTag = "NO SCREEN · AMBIENT";
       next.galleryHook = "Feel the signal without pixels";
+      const screenlessBase = getBaseLiteralTitle(next)
+        .replace(/\b(e-?ink|oled|ips|screen-?free|screen)\b\s*/gi, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+      next.literalTitle = withLiteralPrefix(
+        screenlessBase || "Ambient Object",
+        "Screen-Free",
+      );
       next.productBrief.antiFeatures = appendUnique(
         next.productBrief.antiFeatures,
         "No screen — ambient only"
@@ -782,6 +847,10 @@ export function applyTwistMutation(
     }
 
     next.physicalTag = "KID-SAFE · TPU BUMPER";
+    next.literalTitle = withLiteralPrefix(
+      getBaseLiteralTitle(next),
+      "Kid-Friendly",
+    );
     next.productBrief.antiFeatures = appendUnique(
       next.productBrief.antiFeatures,
       "Kid-droppable (no loose magnets)"
@@ -819,6 +888,15 @@ export function applyTwistMutation(
     next.features.wallMounted = true;
     next.features.standAngleDeg = 0;
     next.physicalTag = withTagSuffix(next.physicalTag, "WALL MOUNT");
+    const wallBase = getBaseLiteralTitle(next)
+      .replace(/\bwall-mounted\b\s*/gi, "")
+      .replace(/\bwall\b\s*/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    next.literalTitle = withLiteralPrefix(
+      wallBase || getBaseLiteralTitle(next),
+      "Wall-Mounted",
+    );
     next.productBrief.ritual = `${next.productBrief.ritual} Hang flush on a studio wall or entryway using the rear brass keyhole mount.`;
     next.honestLimits = appendUnique(
       next.honestLimits,
@@ -935,7 +1013,7 @@ export function applyTwistMutation(
       if (graftedParts.length >= 2) break;
     }
 
-    // Graft partner's signature audio output (e.g., Loom / Touchstone I2S synth & voice)
+    // Graft partner's signature audio output (e.g., Chord Pad / Story Dock I2S synth & voice)
     if (
       actualPartner.modules.audioId === "max98357a-speaker" &&
       next.modules.audioId !== "max98357a-speaker"
@@ -977,6 +1055,12 @@ export function applyTwistMutation(
       : concreteSummary.replace(/\.$/, "");
 
     next.galleryHook = curatedHook;
+    const hostLiteralBase = getBaseLiteralTitle(next).split(" + ")[0]?.trim() || getBaseLiteralTitle(next);
+    next.literalTitle = exactCurated
+      ? exactCurated.literalTitle
+      : partnerContrib
+      ? `${hostLiteralBase} + ${partnerContrib.literalSuffix}`
+      : `${hostLiteralBase} + ${actualPartner.literalTitle ?? actualPartner.name}`;
     const baseTagHead = (next.physicalTag ?? next.form.toUpperCase()).split("·")[0].trim();
     const partnerTagHead = (actualPartner.physicalTag ?? actualPartner.form.toUpperCase())
       .split("·")[0]

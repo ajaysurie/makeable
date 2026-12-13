@@ -703,6 +703,12 @@ export default function DetentStudioPage() {
     return url ?? null;
   }, [design, renderSettings, showInteraction]);
 
+  const handlePeekBareParts = useCallback(() => {
+    setExplode(0.88);
+    setCameraPreset("assembly");
+    showInteraction("STAGE 1 · BARE PARTS");
+  }, [showInteraction]);
+
   // Camera preset button handler
   const handleSelectCameraPreset = useCallback(
     (preset: CameraPresetId) => {
@@ -1103,6 +1109,11 @@ export default function DetentStudioPage() {
               <h1 className="font-display truncate text-[26px] font-semibold leading-tight tracking-[-0.045em] text-[#232421]">
                 {design.name}
               </h1>
+              {design.literalTitle && (
+                <p className="mt-0.5 truncate text-[13px] font-medium leading-snug text-[#4C4D48]">
+                  {design.literalTitle}
+                </p>
+              )}
               <div className="mono-num mt-1 text-[11px] text-[#62635D]">
                 {design.code} · <span className="font-medium text-[#347252]">${Math.round(analysis.activeTotalUsd)} BOM</span> · {analysis.readinessLabel}
               </div>
@@ -1256,6 +1267,7 @@ export default function DetentStudioPage() {
           lastSnapshotUrl={lastSnapshotUrl}
           byok={byok}
           onChangeByok={handleChangeByok}
+          onPeekBareParts={handlePeekBareParts}
         />
       </div>
 

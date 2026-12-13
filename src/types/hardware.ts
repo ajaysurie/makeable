@@ -23,6 +23,8 @@ export type TwistMutationId =
   | "wall-mount"
   | "crossbreed";
 
+export type BuildStageId = "desk-proof" | "printed-shell" | "custom-pcb";
+
 export type MaterialId =
   | "ceramic"
   | "aluminum"
@@ -252,14 +254,18 @@ export interface DeviceDesign {
   features?: DistinctiveHardwareFeatures;
   /** Curated gallery world category for Explore Objects */
   world?: ObjectWorld;
-  /** 4-word poetic hook shown on gallery cards */
+  /** Plain-English literal description shown directly alongside the name (e.g. "20-Min Reading Hourglass") */
+  literalTitle?: string;
+  /** Plain-English one-line hook shown on gallery cards */
   galleryHook?: string;
-  /** Short hardware capability label on gallery cards (e.g. "FLUTED OPAL", "NO SCREEN · SERVO") */
+  /** Short hardware capability label on gallery cards (e.g. "FLUTED LAMP · FLIP SENSOR") */
   physicalTag?: string;
   /** Soft studio backdrop tint hex for gallery portrait cards */
   backdropHex?: string;
   /** Applied Twist This mutations for visual badges */
   appliedTwists?: TwistMutationId[];
+  /** 3 object-specific Stage 1 desk-test checks before 3D printing an enclosure */
+  stage1Tests?: string[];
 }
 
 export interface DeviceSimulationState {

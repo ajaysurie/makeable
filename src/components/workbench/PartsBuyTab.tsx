@@ -4,12 +4,17 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Archive,
+  ArrowRight,
+  Box,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
+  Cpu,
   Download,
   ExternalLink,
+  Eye,
   Info,
   Loader2,
   RefreshCw,
@@ -18,14 +23,23 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import type { BomAnalysis, DeviceDesign } from "@/types/hardware";
+import type { BomAnalysis, BuildStageId, DeviceDesign } from "@/types/hardware";
 import type {
   LiveShopResponse,
   LiveVendorProduct,
   ShoppedSlotResult,
 } from "@/types/sourcing";
 import { FIRST_TIMER_TOOLKIT } from "@/data/components";
-import { generateBomCsv } from "@/lib/hardware/bomEngine";
+import {
+  generateBomCsv,
+  generateFirmwareForDesign,
+} from "@/lib/hardware/bomEngine";
+import {
+  buildPrototypePlan,
+  isStage1Slot,
+  type PrototypePlan,
+  type StageSummary,
+} from "@/lib/hardware/prototypeStages";
 
 export interface PartsBuyTabProps {
   design: DeviceDesign;
@@ -38,7 +52,16 @@ export interface PartsBuyTabProps {
   selectedPartId: string | null;
   onHoverPart: (meshPartId: string | null) => void;
   onSelectPart: (meshPartId: string | null) => void;
+  onChangeBuildMode?: (mode: "breakouts" | "custom-pcb") => void;
+  onPeekBareParts?: () => void;
+  onGoToPrintTab?: () => void;
 }
+
+const STAGE_ORDER: readonly BuildStageId[] = [
+  "desk-proof",
+  "printed-shell",
+  "custom-pcb",
+];
 
 const VENDOR_BADGE_STYLE: Record<string, string> = {
   adafruit: "bg-[#232421] text-[#FCFBF8]",
@@ -96,7 +119,20 @@ export function PartsBuyTab({
   selectedPartId,
   onHoverPart,
   onSelectPart,
+  onChangeBuildMode,
+  onPeekBareParts,
+  onGoToPrintTab,
 }: PartsBuyTabProps) {
+  const [activeStage, setActiveStage] = useState<BuildStageId>(() =>
+    design.buildMode === "custom-pcb" ? "custom-pcb" : "desk-proof",
+  );
+  const [worthPrintingOpen, setWorthPrintingOpen] = useState(true);
+  const [checkedBenchChecks, setCheckedBenchChecks] = useState<
+    Record<string, boolean>
+  >({});
+  const [copiedBenchCode, setCopiedBenchCode] = useState(false);
+  const [deferredOpen, setDeferredOpen] = useState(true);
+
   const [liveShop, setLiveShop] = useState<LiveShopResponse | null>(null);
   const [isShopping, setIsShopping] = useState(false);
   const [shopError, setShopError] = useState<string | null>(null);
@@ -113,6 +149,41 @@ export function PartsBuyTab({
   const [searchResults, setSearchResults] = useState<LiveVendorProduct[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [showSearchDrawer, setShowSearchDrawer] = useState(false);
+
+  // Keep active stage synced when buildMode changes externally (e.g. from Wiring & PCB tab)
+  useEffect(() => {
+    if (design.buildMode === "custom-pcb") {
+      setActiveStage("custom-pcb");
+    } else {
+      setActiveStage((prev) =>
+        prev === "custom-pcb" ? "printed-shell" : prev,
+      );
+    }
+  }, [design.buildMode]);
+
+  const handleSelectStage = useCallback(
+    (stage: BuildStageId) => {
+      setActiveStage(stage);
+      const nextBuildMode: "breakouts" | "custom-pcb" =
+        stage === "custom-pcb" ? "custom-pcb" : "breakouts";
+      if (design.buildMode !== nextBuildMode) {
+        onChangeBuildMode?.(nextBuildMode);
+      }
+    },
+    [design.buildMode, onChangeBuildMode],
+  );
+
+  const plan: PrototypePlan = useMemo(
+    () => buildPrototypePlan(design, analysis),
+    [design, analysis],
+  );
+
+  const activeStageSummary: StageSummary = plan.stages[activeStage];
+
+  const stage1ComponentSet = useMemo(
+    () => new Set(plan.stage1ComponentIds),
+    [plan.stage1ComponentIds],
+  );
 
   const drawerSet = useMemo(() => new Set(drawerItems), [drawerItems]);
 
@@ -172,7 +243,39 @@ export function PartsBuyTab({
     }
   };
 
-  // Recompute live carts reflecting user swaps + My Hardware Drawer exclusions
+  // Filter live slots based on active Stage 1 / Stage 2 / Stage 3 ladder
+  const visibleSlots = useMemo<ShoppedSlotResult[]>(() => {
+    if (!liveShop) return [];
+    if (activeStage === "desk-proof") {
+      const stage1Only = liveShop.slots.filter((slot) =>
+        isStage1Slot(slot, design),
+      );
+      return stage1Only.length > 0
+        ? stage1Only
+        : liveShop.slots.slice(0, Math.min(2, liveShop.slots.length));
+    }
+    if (activeStage === "custom-pcb") {
+      const externalOnly = liveShop.slots.filter((slot) => {
+        if (
+          slot.meshPartId === "mcu" &&
+          design.modules.computeId !== "m5stack-dial"
+        ) {
+          return false;
+        }
+        if (
+          slot.meshPartId === "encoder" &&
+          design.modules.encoderId === "stemma-encoder"
+        ) {
+          return false;
+        }
+        return true;
+      });
+      return externalOnly.length > 0 ? externalOnly : liveShop.slots;
+    }
+    return liveShop.slots;
+  }, [activeStage, design, liveShop]);
+
+  // Recompute live carts reflecting active stage filter + user swaps + My Hardware Drawer exclusions
   const computedCarts = useMemo(() => {
     if (!liveShop) return { carts: [], activeTotal: 0, inStockSlots: 0 };
 
@@ -194,7 +297,7 @@ export function PartsBuyTab({
     let activeTotal = 0;
     let inStockSlots = 0;
 
-    for (const slot of liveShop.slots) {
+    for (const slot of visibleSlots) {
       const product = swappedBySlot[slot.slotId] ?? slot.selected;
       if (!product) continue;
       if (product.inStock) inStockSlots++;
@@ -251,24 +354,82 @@ export function PartsBuyTab({
     });
 
     return { carts, activeTotal, inStockSlots };
-  }, [drawerSet, liveShop, swappedBySlot]);
+  }, [drawerSet, liveShop, swappedBySlot, visibleSlots]);
 
-  const toolkitUsd = includeToolkit
-    ? FIRST_TIMER_TOOLKIT.reduce((s, t) => s + t.priceUsd, 0)
-    : 0;
-  const grandTotal =
-    (liveShop ? computedCarts.activeTotal : analysis.activeTotalUsd) +
-    toolkitUsd;
+  const fallbackActiveTotal = useMemo(() => {
+    if (activeStage === "desk-proof") {
+      const stage1LinesTotal = analysis.lines
+        .filter((l) => !l.owned && stage1ComponentSet.has(l.component.id))
+        .reduce((sum, l) => sum + l.lineTotalUsd, 0);
+      return stage1LinesTotal > 0
+        ? stage1LinesTotal
+        : plan.stages["desk-proof"].partsUsd;
+    }
+    if (activeStage === "custom-pcb") {
+      return analysis.lines
+        .filter((l) => !l.owned && !l.customPcbReplaced)
+        .reduce((sum, l) => sum + l.lineTotalUsd, 0);
+    }
+    return analysis.activeTotalUsd;
+  }, [
+    activeStage,
+    analysis.activeTotalUsd,
+    analysis.lines,
+    plan.stages,
+    stage1ComponentSet,
+  ]);
+
+  const showToolkitOption =
+    analysis.readinessTier !== "snap" &&
+    (activeStage !== "desk-proof" || plan.stages["desk-proof"].needsSoldering);
+
+  const toolkitUsd =
+    includeToolkit && showToolkitOption
+      ? FIRST_TIMER_TOOLKIT.reduce((s, t) => s + t.priceUsd, 0)
+      : 0;
+  const activePartsSubtotal = liveShop
+    ? computedCarts.activeTotal
+    : fallbackActiveTotal;
+  const grandTotal = activePartsSubtotal + toolkitUsd;
+
+  const benchCheckDoneCount = useMemo(
+    () =>
+      plan.worthPrintingChecks.filter(
+        (_, idx) => checkedBenchChecks[`${design.id}:${idx}`],
+      ).length,
+    [checkedBenchChecks, design.id, plan.worthPrintingChecks],
+  );
+  const allBenchChecksDone =
+    plan.worthPrintingChecks.length > 0 &&
+    benchCheckDoneCount === plan.worthPrintingChecks.length;
+
+  const handleCopyBenchCode = async () => {
+    const snippet =
+      design.firmwareSnippet?.trim() || generateFirmwareForDesign(design);
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopiedBenchCode(true);
+      window.setTimeout(() => setCopiedBenchCode(false), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const handleDownloadCsv = () => {
     const csv = liveShop
-      ? buildLiveCsv(design, liveShop.slots, swappedBySlot, drawerSet)
+      ? buildLiveCsv(design, visibleSlots, swappedBySlot, drawerSet)
       : generateBomCsv(analysis, design);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${design.code.toLowerCase()}-${design.id}-live-bom.csv`;
+    const stageSuffix =
+      activeStage === "desk-proof"
+        ? "stage1-desk-proof"
+        : activeStage === "custom-pcb"
+          ? "stage3-custom-pcb"
+          : "live-bom";
+    a.download = `${design.code.toLowerCase()}-${design.id}-${stageSuffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -277,31 +438,333 @@ export function PartsBuyTab({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="studio-scroll flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+      <div className="studio-scroll flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
+        {/* 3-Step Tactile Ceramic Prototype Ladder Switcher */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="engraved-label">BUILD PROGRESSION</span>
+            <span className="mono-num text-[9.5px] text-[#62635D]">
+              {activeStageSummary.timeEstimate}
+            </span>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Prototype build stages"
+            className="instrument-well grid grid-cols-3 gap-1 p-1"
+          >
+            {STAGE_ORDER.map((stageId) => {
+              const stage = plan.stages[stageId];
+              const isSelected = activeStage === stageId;
+              const priceLabel =
+                stageId === "custom-pcb"
+                  ? analysis.customPcb.assembled5Usd
+                  : `~$${Math.round(stage.partsUsd)}`;
+              return (
+                <button
+                  key={stageId}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => handleSelectStage(stageId)}
+                  className="min-w-0 rounded-[6px] px-1.5 py-1.5 text-center transition-all cursor-pointer"
+                  style={{
+                    backgroundColor: isSelected ? "#FCFBF8" : "transparent",
+                    color: isSelected ? "#232421" : "#62635D",
+                    boxShadow: isSelected
+                      ? "0 1px 2px rgba(35,36,33,0.12)"
+                      : "none",
+                  }}
+                >
+                  <div className="truncate text-[10.5px] font-semibold leading-tight">
+                    <span
+                      className={
+                        isSelected ? "text-[#FA511B]" : "text-[#767770]"
+                      }
+                    >
+                      {stage.stepNumber}.
+                    </span>{" "}
+                    {stage.shortLabel}
+                  </div>
+                  <div className="mono-num mt-0.5 truncate text-[9px] leading-none opacity-80">
+                    {priceLabel}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Stage 1: Desk Proof Bench Card */}
+          {activeStage === "desk-proof" && (
+            <div className="rounded-xl border border-[#347252]/25 bg-[#F6F5F0] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
+              <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md bg-[#347252]/12 px-2 py-0.5 font-mono text-[8.5px] font-semibold uppercase tracking-[0.06em] text-[#225138]">
+                ZERO 3D PRINTING · USB-C POWERED · 100% PARTS REUSED IN STAGE 2
+              </div>
+
+              <p className="mt-2 text-[11.5px] leading-snug text-[#232421]">
+                Start here: test bare on your desk over USB-C for{" "}
+                <span className="mono-num font-semibold text-[#225138]">
+                  ~${Math.round(activePartsSubtotal)}
+                </span>{" "}
+                — zero 3D printing, 100% of these parts carry into Stage 2.
+              </p>
+
+              {/* 3 Numbered Bench Steps */}
+              <ol className="mt-2.5 space-y-1.5">
+                {plan.benchSteps.map((step, idx) => (
+                  <li
+                    key={step}
+                    className="flex items-start gap-2 text-[11px] leading-snug text-[#4C4D48]"
+                  >
+                    <span className="mono-num mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#232421]/14 bg-[#FCFBF8] text-[9px] font-semibold text-[#232421]">
+                      {idx + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">{step}</span>
+                  </li>
+                ))}
+              </ol>
+
+              {/* Interactive "Worth printing?" 3-check list */}
+              {plan.worthPrintingChecks.length > 0 && (
+                <div className="mt-3 rounded-lg border border-[#232421]/10 bg-[#FCFBF8]">
+                  <button
+                    type="button"
+                    onClick={() => setWorthPrintingOpen((v) => !v)}
+                    className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#232421]">
+                      <span>Worth printing?</span>
+                      <span
+                        className={`mono-num rounded-full px-1.5 py-0.2 text-[9px] font-medium ${
+                          allBenchChecksDone
+                            ? "bg-[#347252] text-[#FCFBF8]"
+                            : "bg-[#E7E5DF] text-[#62635D]"
+                        }`}
+                      >
+                        {benchCheckDoneCount}/{plan.worthPrintingChecks.length}
+                      </span>
+                    </span>
+                    {worthPrintingOpen ? (
+                      <ChevronUp className="h-3.5 w-3.5 text-[#62635D]" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 text-[#62635D]" />
+                    )}
+                  </button>
+
+                  {worthPrintingOpen && (
+                    <div className="space-y-1.5 border-t border-[#232421]/8 px-2.5 py-2">
+                      {plan.worthPrintingChecks.map((checkLabel, idx) => {
+                        const key = `${design.id}:${idx}`;
+                        const isChecked = Boolean(checkedBenchChecks[key]);
+                        return (
+                          <label
+                            key={key}
+                            className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[#4C4D48]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() =>
+                                setCheckedBenchChecks((prev) => ({
+                                  ...prev,
+                                  [key]: !prev[key],
+                                }))
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#347252] cursor-pointer"
+                            />
+                            <span
+                              className={
+                                isChecked
+                                  ? "text-[#767770] line-through"
+                                  : "text-[#232421]"
+                              }
+                            >
+                              {checkLabel}
+                            </span>
+                          </label>
+                        );
+                      })}
+
+                      {onGoToPrintTab && (
+                        <div className="border-t border-[#232421]/6 pt-1.5">
+                          <button
+                            type="button"
+                            onClick={onGoToPrintTab}
+                            className={`inline-flex items-center gap-1 text-[10.5px] font-medium transition cursor-pointer ${
+                              allBenchChecksDone
+                                ? "text-[#347252] hover:underline"
+                                : "text-[#AA3108] hover:underline"
+                            }`}
+                          >
+                            <span>Ready? Move to Stage 2: 3D Print</span>
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Stage 1 Action Row */}
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBenchCode()}
+                  className="tactile-key inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium text-[#232421] cursor-pointer"
+                >
+                  {copiedBenchCode ? (
+                    <>
+                      <Check className="h-3 w-3 text-[#347252]" />
+                      <span className="text-[#347252]">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3 text-[#62635D]" />
+                      <span>Copy Bench Code</span>
+                    </>
+                  )}
+                </button>
+
+                {onPeekBareParts && (
+                  <button
+                    type="button"
+                    onClick={onPeekBareParts}
+                    className="tactile-key inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium text-[#232421] cursor-pointer"
+                  >
+                    <Eye className="h-3 w-3 text-[#FA511B]" />
+                    <span>Peek Bare Parts in 3D</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectStage("printed-shell")}
+                  className="tactile-key-signal inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium cursor-pointer"
+                >
+                  <span>Next → Stage 2: Full Kit</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Stage 2: Printed Shell Context Hint */}
+          {activeStage === "printed-shell" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#232421]/10 bg-[#F6F5F0] px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-semibold text-[#232421]">
+                  {plan.stages["printed-shell"].label}
+                </div>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-[#62635D]">
+                  {plan.stages["printed-shell"].tagline}
+                </p>
+              </div>
+              {onGoToPrintTab && (
+                <button
+                  type="button"
+                  onClick={onGoToPrintTab}
+                  className="tactile-key inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium text-[#232421] cursor-pointer"
+                >
+                  <Box className="h-3 w-3 text-[#FA511B]" />
+                  <span>3D Print (.3MF &amp; 8-min coupon)</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Stage 3: Custom PCB Slimmed Summary Card */}
+          {activeStage === "custom-pcb" && (
+            <div className="rounded-xl border border-[#FA511B]/25 bg-[#FFFBF8] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.07em] text-[#AA3108]">
+                  <Cpu className="h-3 w-3" />
+                  <span>CUSTOM INTEGRATED PCB</span>
+                </span>
+                <span className="mono-num rounded-full bg-[#347252]/12 px-2 py-0.5 text-[9.5px] font-semibold text-[#225138]">
+                  -{analysis.customPcb.enclosureHeightSavingsMm}mm slimmer
+                </span>
+              </div>
+
+              <p className="mt-1.5 text-[11px] leading-snug text-[#4C4D48]">
+                {plan.stages["custom-pcb"].tagline}
+              </p>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                <div className="rounded-lg border border-[#232421]/8 bg-[#FCFBF8] px-2.5 py-1.5">
+                  <div className="font-mono text-[8.5px] uppercase tracking-wider text-[#767770]">
+                    5× Bare PCBs
+                  </div>
+                  <div className="mono-num mt-0.5 text-[12px] font-semibold text-[#232421]">
+                    {analysis.customPcb.bareBoards5Usd}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#232421]/8 bg-[#FCFBF8] px-2.5 py-1.5">
+                  <div className="font-mono text-[8.5px] uppercase tracking-wider text-[#767770]">
+                    5× JLCPCB Assembled
+                  </div>
+                  <div className="mono-num mt-0.5 text-[12px] font-semibold text-[#232421]">
+                    {analysis.customPcb.assembled5Usd}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#232421]/8 bg-[#FCFBF8] px-2.5 py-1.5">
+                  <div className="font-mono text-[8.5px] uppercase tracking-wider text-[#767770]">
+                    Height Saved
+                  </div>
+                  <div className="mono-num mt-0.5 text-[11.5px] font-semibold text-[#347252]">
+                    -{analysis.customPcb.enclosureHeightSavingsMm} mm ({analysis.customPcb.boardWidthMm}×{analysis.customPcb.boardDepthMm}mm)
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#232421]/8 bg-[#FCFBF8] px-2.5 py-1.5">
+                  <div className="font-mono text-[8.5px] uppercase tracking-wider text-[#767770]">
+                    Manual Joints Left
+                  </div>
+                  <div className="mono-num mt-0.5 text-[11.5px] font-semibold text-[#232421]">
+                    {analysis.customPcb.manualJointsRemaining} joints · {analysis.customPcb.layers}L
+                  </div>
+                </div>
+              </div>
+
+              <p className="mt-2 text-[10.5px] text-[#62635D]">
+                Remaining external parts &amp; sensors needed alongside your custom board are listed below.
+              </p>
+            </div>
+          )}
+        </div>
+
         {/* Live Multi-Vendor Agent Status Header */}
         <div className="rounded-xl border border-[#232421]/10 bg-[#F6F5F0] p-3.5">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     isShopping
                       ? "animate-pulse bg-[#FA511B]"
                       : "bg-[#347252]"
                   }`}
                 />
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#232421]">
+                <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#232421]">
                   {isShopping
                     ? "SHOPPING 4 LIVE VENDORS…"
                     : liveShop
-                      ? `LIVE IN-STOCK · ${computedCarts.inStockSlots}/${liveShop.totalSlots} VERIFIED`
+                      ? `LIVE IN-STOCK · ${computedCarts.inStockSlots}/${visibleSlots.length} VERIFIED`
                       : "LIVE SHOP AGENT"}
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#62635D]">
-                <span>{analysis.readinessLabel}</span>
+                <span>
+                  {activeStage === "desk-proof"
+                    ? activeStageSummary.needsSoldering
+                      ? "Light Bench Solder"
+                      : "Plug-in Bench Test"
+                    : analysis.readinessLabel}
+                </span>
                 <span>·</span>
-                <span>{analysis.buildTimeHours}</span>
+                <span>
+                  {activeStage === "desk-proof"
+                    ? activeStageSummary.timeEstimate
+                    : analysis.buildTimeHours}
+                </span>
                 {drawerItems.length > 0 && (
                   <>
                     <span>·</span>
@@ -313,7 +776,7 @@ export function PartsBuyTab({
               </div>
             </div>
 
-            <div className="text-right">
+            <div className="shrink-0 text-right">
               <div className="mono-num text-[20px] font-semibold leading-none text-[#232421]">
                 ${grandTotal.toFixed(2)}
               </div>
@@ -501,8 +964,11 @@ export function PartsBuyTab({
         {liveShop && computedCarts.carts.length > 0 && (
           <div className="space-y-2">
             <div className="engraved-label">
-              STREAMLINED VENDOR CHECKOUT ({computedCarts.carts.length} STORE
-              {computedCarts.carts.length > 1 ? "S" : ""})
+              {activeStage === "desk-proof"
+                ? `STAGE 1 BENCH CHECKOUT (${computedCarts.carts.length} STORE${computedCarts.carts.length > 1 ? "S" : ""})`
+                : activeStage === "custom-pcb"
+                  ? `EXTERNAL PARTS CHECKOUT (${computedCarts.carts.length} STORE${computedCarts.carts.length > 1 ? "S" : ""})`
+                  : `STREAMLINED VENDOR CHECKOUT (${computedCarts.carts.length} STORE${computedCarts.carts.length > 1 ? "S" : ""})`}
             </div>
             {computedCarts.carts.map((cart) => (
               <div
@@ -560,9 +1026,13 @@ export function PartsBuyTab({
 
         {/* Live Curated Part Slots */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="engraved-label">
-              LIVE SOURCED PARTS ({liveShop?.slots.length ?? 0} SLOTS)
+              {activeStage === "desk-proof"
+                ? `STAGE 1 CORE PARTS (${visibleSlots.length} OF ${liveShop?.slots.length ?? 0} SLOTS)`
+                : activeStage === "custom-pcb"
+                  ? `REMAINING EXTERNAL PARTS (${visibleSlots.length} SLOTS)`
+                  : `LIVE SOURCED PARTS (${visibleSlots.length} SLOTS)`}
             </span>
             {shopError && (
               <span className="text-[10.5px] text-[#AA3108]">{shopError}</span>
@@ -581,7 +1051,7 @@ export function PartsBuyTab({
             </div>
           )}
 
-          {liveShop?.slots.map((slot) => {
+          {visibleSlots.map((slot) => {
             const product = swappedBySlot[slot.slotId] ?? slot.selected;
             const inDrawer = product ? drawerSet.has(product.title) : false;
             const isHighlighted =
@@ -782,8 +1252,51 @@ export function PartsBuyTab({
           })}
         </div>
 
-        {/* Optional First-Timer Bench Tool Kit (auto-hidden on Zero-Solder Snap builds) */}
-        {analysis.readinessTier !== "snap" && (
+        {/* Deferred for Stage 2 Strip (shown when Stage 1 Desk Proof is active) */}
+        {activeStage === "desk-proof" && plan.deferredItems.length > 0 && (
+          <div className="rounded-xl border border-dashed border-[#232421]/18 bg-[#F6F5F0]/75 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setDeferredOpen((v) => !v)}
+                className="flex min-w-0 items-center gap-1.5 text-left text-[11px] font-medium text-[#62635D] hover:text-[#232421] cursor-pointer"
+              >
+                <span className="truncate">
+                  Deferred for Stage 2 ({plan.deferredItems.length} skipped)
+                </span>
+                {deferredOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectStage("printed-shell")}
+                className="tactile-key shrink-0 rounded-lg px-2 py-1 text-[10px] font-medium text-[#232421] cursor-pointer"
+              >
+                Add Stage 2 parts
+              </button>
+            </div>
+
+            {deferredOpen && (
+              <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#232421]/8 pt-2">
+                {plan.deferredItems.map((item) => (
+                  <span
+                    key={item}
+                    className="rounded-md bg-[#E7E5DF]/80 px-2 py-0.5 text-[10.5px] text-[#62635D]"
+                  >
+                    {item}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Optional First-Timer Bench Tool Kit (auto-hidden on Zero-Solder Snap / plug-in Stage 1) */}
+        {showToolkitOption && (
           <div className="rounded-xl border border-[#232421]/10 bg-[#F6F5F0] p-3">
             <label className="flex cursor-pointer items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-[11.5px] font-medium text-[#232421]">
@@ -812,20 +1325,33 @@ export function PartsBuyTab({
       </div>
 
       {/* Pinned Footer */}
-      <div className="flex items-center justify-between gap-3 border-t border-[#232421]/10 bg-[#FCFBF8] px-5 py-3.5">
-        <div>
-          <div className="engraved-label">LIVE ACTIVE TOTAL</div>
-          <div className="mono-num text-[17px] font-semibold text-[#232421]">
-            ${grandTotal.toFixed(2)}
+      <div className="flex items-center justify-between gap-3 border-t border-[#232421]/10 bg-[#FCFBF8] px-4 py-3.5 sm:px-5">
+        <div className="min-w-0">
+          <div className="engraved-label">
+            {activeStage === "desk-proof"
+              ? "STAGE 1 DESK PROOF"
+              : activeStage === "custom-pcb"
+                ? "EXTERNAL PARTS TOTAL"
+                : "STAGE 2 FULL KIT"}
+          </div>
+          <div className="flex items-baseline gap-1.5">
+            <span className="mono-num text-[17px] font-semibold text-[#232421]">
+              ${grandTotal.toFixed(2)}
+            </span>
+            {activeStage === "custom-pcb" && (
+              <span className="mono-num truncate text-[10px] text-[#62635D]">
+                + {analysis.customPcb.assembled5Usd} PCB
+              </span>
+            )}
           </div>
         </div>
         <button
           type="button"
           onClick={handleDownloadCsv}
-          className="tactile-key-signal inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-[12px] font-medium"
+          className="tactile-key-signal inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12px] font-medium cursor-pointer sm:px-4"
         >
           <Download className="h-3.5 w-3.5" />
-          <span>Download Live BOM CSV</span>
+          <span>Download BOM CSV</span>
         </button>
       </div>
     </div>

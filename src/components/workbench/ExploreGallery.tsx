@@ -34,6 +34,7 @@ import {
   renderObjectPortrait,
 } from "@/lib/cad/portraitRenderer";
 import { analyzeBom } from "@/lib/hardware/bomEngine";
+import { buildPrototypePlan } from "@/lib/hardware/prototypeStages";
 import {
   applyTwistMutation,
   getSuggestedCrossbreedPartner,
@@ -101,38 +102,55 @@ const FALLBACK_WORLD: Record<string, ObjectWorld> = {
   plinth: "paper",
 };
 
+const FALLBACK_LITERAL: Record<string, string> = {
+  wane: "20-Min Reading Hourglass",
+  lantern: "20-Min Reading Hourglass",
+  omen: "Knock-to-Check Weather Needle",
+  gauge: "Knock-to-Check Weather Needle",
+  magpie: "Color-Stealing Musical Stick",
+  wand: "Color-Stealing Musical Stick",
+  sip: "Mug-Temp Light Dish",
+  tray: "Mug-Temp Light Dish",
+  chit: "Mini Desk Receipt Printer",
+  touchstone: "Screen-Free NFC Audio Player",
+  beacon: "2-Mile Off-Grid LoRa Radio",
+  hearth: "Radar Ambient Wall Glow",
+  loom: "4-Key Pocket Chord Synth",
+  plinth: "e-Ink Pomodoro Desk Timer",
+};
+
 const FALLBACK_HOOK: Record<string, string> = {
-  wane: "Flip to pour twenty minutes",
-  lantern: "Flip to pour twenty minutes",
-  omen: "Knock twice; rain in minutes",
-  gauge: "Knock twice; rain in minutes",
-  magpie: "Steal colors; sing them back",
-  wand: "Steal colors; sing them back",
-  sip: "Catch the perfect sip",
-  tray: "Catch the perfect sip",
-  chit: "Print a little ritual",
-  touchstone: "Drop a wooden story",
-  beacon: "Find your people offline",
-  hearth: "Let the room breathe",
-  loom: "Play four pocket chords",
-  plinth: "Give focus physical weight",
+  wane: "Flip it over for 20 minutes of warm reading light that slowly drains away",
+  lantern: "Flip it over for 20 minutes of warm reading light that slowly drains away",
+  omen: "Knock twice on the bezel and the brass needle points to minutes until rain",
+  gauge: "Knock twice on the bezel and the brass needle points to minutes until rain",
+  magpie: "Point at any surface to sample its color and play it back as a synth note",
+  wand: "Point at any surface to sample its color and play it back as a synth note",
+  sip: "Set your mug down and the light ring glows when it hits sipping temperature",
+  tray: "Set your mug down and the light ring glows when it hits sipping temperature",
+  chit: "Press the orange key to print a pocket paper checklist or daily prompt",
+  touchstone: "Tap a wooden NFC token on top to play stories or music with zero screen",
+  beacon: "Send off-grid messages and compass pings up to 2 miles with no cell service",
+  hearth: "Soft wall lamp that wakes gently when mmWave radar senses you enter",
+  loom: "Tap four mechanical keys to play pocket chords and loop quick riffs",
+  plinth: "Twist the brass dial to start a silent e-ink focus block on your desk",
 };
 
 const FALLBACK_TAG: Record<string, string> = {
-  wane: "FLUTED OPAL · FLIP IMU",
-  lantern: "FLUTED OPAL · FLIP IMU",
-  omen: "NO SCREEN · SERVO",
-  gauge: "NO SCREEN · SERVO",
-  magpie: "COLOR OPTICS · AUDIO",
-  wand: "COLOR OPTICS · AUDIO",
-  sip: "THERMAL · USB-C DISH",
-  tray: "THERMAL · USB-C DISH",
-  chit: "THERMAL PAPER",
-  touchstone: "NFC · AUDIO",
-  beacon: "LORA · FIELD",
-  hearth: "PRESENCE · LIGHT",
-  loom: "FOUR KEYS",
-  plinth: "E-INK · DIAL",
+  wane: "FLUTED LAMP · FLIP SENSOR",
+  lantern: "FLUTED LAMP · FLIP SENSOR",
+  omen: "NO SCREEN · SERVO NEEDLE",
+  gauge: "NO SCREEN · SERVO NEEDLE",
+  magpie: "COLOR SENSOR · SYNTH",
+  wand: "COLOR SENSOR · SYNTH",
+  sip: "TEMP SENSOR · LED RING",
+  tray: "TEMP SENSOR · LED RING",
+  chit: "58MM THERMAL PRINTER",
+  touchstone: "NFC READER · SPEAKER",
+  beacon: "915MHZ LORA · NO CELL",
+  hearth: "24GHZ RADAR · WALL LED",
+  loom: "4 MECH KEYS · AUDIO",
+  plinth: "E-INK SCREEN · BRASS DIAL",
 };
 
 const FALLBACK_BACKDROP: Record<string, string> = {
@@ -187,6 +205,12 @@ function resolveObjectWorld(design: DeviceDesign): ObjectWorld {
   if (design.features?.hasThermalPaperSlot) return "paper";
   if (design.features?.hasAmbientLightMatrix) return "light";
   return "field";
+}
+
+function resolveLiteralTitle(design: DeviceDesign): string {
+  return (
+    design.literalTitle ?? FALLBACK_LITERAL[design.id] ?? design.categoryLabel
+  );
 }
 
 function resolveGalleryHook(design: DeviceDesign): string {
@@ -251,22 +275,22 @@ function getInteractiveHint(design: DeviceDesign): string {
   const partner = design.features?.crossbreedPartnerName;
   switch (design.form) {
     case "lantern":
-      if (partner === "Magpie") {
+      if (partner === "Color Wand" || partner === "Magpie") {
         return "Click chimney to steal pigment · Drag brass ring";
       }
       return "Click chimney to dim · Drag brass ring";
     case "gauge":
-      if (partner === "Sip") {
+      if (partner === "Coffee Coaster" || partner === "Sip") {
         return "Click dial to sweep HOT · SIP · COLD";
       }
       return "Click dial to sweep needle";
     case "tray":
-      if (partner === "Omen") {
+      if (partner === "Rain Dial" || partner === "Omen") {
         return "Click dish to check rain halo";
       }
       return "Click dish to set espresso mug";
     case "wand":
-      if (partner === "Loom") {
+      if (partner === "Chord Pad" || partner === "Loom") {
         return "Press orange trigger to steal color & play chord";
       }
       if (design.features?.hasServoNeedle) {
@@ -417,7 +441,7 @@ function TwistRemixContent({
       className={`grid w-full overflow-hidden bg-[#F6F5F0] ${
         isMobile
           ? "grid-cols-1"
-          : "grid-cols-1 md:grid-cols-[54%_46%] md:h-[396px] lg:h-[404px]"
+          : "grid-cols-1 md:grid-cols-[54%_46%] md:h-[416px] lg:h-[422px]"
       }`}
     >
       {/* Left 54%: Live interactive 3D StudioStage (embedded mode) */}
@@ -501,6 +525,9 @@ function TwistRemixContent({
               <h3 className="font-display mt-0.5 truncate text-[19px] font-semibold tracking-[-0.03em] text-[#232421] leading-tight">
                 Twist {sourcePreset.name}
               </h3>
+              <p className="mt-0.5 truncate text-[12px] font-medium leading-tight text-[#232421]/75">
+                {resolveLiteralTitle(twistDraft)}
+              </p>
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
@@ -815,13 +842,15 @@ export function ExploreGallery({
     };
   }, [presets]);
 
-  // Memoize honest BOM analysis per preset
+  // Memoize honest BOM analysis & Stage 1 desk-proof plan per preset
   const bomById = useMemo(() => {
     const map = new Map<
       string,
       {
         roundedUsd: number;
         totalPartsUsd: number;
+        stage1Usd: number;
+        stage1PartsCount: number;
         partsCount: number;
         readinessLabel: string;
         hasEstimated: boolean;
@@ -829,9 +858,12 @@ export function ExploreGallery({
     >();
     for (const preset of presets) {
       const analysis = analyzeBom(preset);
+      const plan = buildPrototypePlan(preset, analysis);
       map.set(preset.id, {
         roundedUsd: Math.round(analysis.totalPartsUsd),
         totalPartsUsd: analysis.totalPartsUsd,
+        stage1Usd: Math.round(plan.stages["desk-proof"].partsUsd),
+        stage1PartsCount: plan.stages["desk-proof"].partCount,
         partsCount: analysis.lines.length,
         readinessLabel: analysis.readinessLabel,
         hasEstimated: analysis.lines.some(
@@ -1264,8 +1296,8 @@ export function ExploreGallery({
               Explore Objects
             </h1>
             <p className="mt-1.5 text-[13.5px] text-[#62635D] lg:text-[14.5px]">
-              Ten physical forms. Click any to inspect, or twist one into
-              something new.
+              Ten real physical builds. Try one bare on your desk for ~$20–$40,
+              or twist it into something new.
             </p>
           </div>
 
@@ -1392,12 +1424,13 @@ export function ExploreGallery({
               const isTwisting = expandedPresetId === preset.id;
               const isActiveInStudio = preset.id === activeDesignId;
               const backdropHex = resolveBackdropHex(preset);
+              const literalTitle = resolveLiteralTitle(preset);
               const hook = resolveGalleryHook(preset);
               const physicalTag = resolvePhysicalTag(preset);
               const bom = bomById.get(preset.id);
               const priceText = bom ? `~$${bom.roundedUsd}` : "";
               const priceTooltip = bom
-                ? `Estimated parts subtotal: $${bom.totalPartsUsd.toFixed(2)} (${bom.partsCount} catalog parts · ${bom.readinessLabel})`
+                ? `Stage 1 Desk Proof: ~$${bom.stage1Usd} (${bom.stage1PartsCount} bare parts, no printer) · Stage 2 Full: ~$${bom.roundedUsd} (${bom.partsCount} parts · ${bom.readinessLabel})`
                 : undefined;
 
               return (
@@ -1512,14 +1545,29 @@ export function ExploreGallery({
                           )}
                         </div>
 
-                        {/* Row 2: 4-word poetic hook */}
-                        <p className="mt-1 line-clamp-2 min-h-[2.6em] text-[12px] leading-[1.35] text-[#62635D] md:min-h-0 md:text-[13px] lg:text-[14px]">
+                        {/* Row 2: Literal plain-English description */}
+                        <div className="mt-1 line-clamp-2 text-[12px] font-medium leading-tight text-[#232421]/85 md:text-[13px]">
+                          {literalTitle}
+                        </div>
+
+                        {/* Row 3: Plain-English hook */}
+                        <p className="mt-1 line-clamp-2 min-h-[2.6em] text-[11.5px] leading-[1.35] text-[#62635D] md:min-h-0 md:text-[12.5px]">
                           {hook}
                         </p>
 
-                        {/* Row 3: Monospaced uppercase physical tag */}
-                        <div className="mono-num mt-1.5 truncate text-[9px] font-medium uppercase tracking-[0.08em] text-[#767770] md:text-[10px]">
-                          {physicalTag}
+                        {/* Row 4: Monospaced hardware metadata + Stage 1 Desk Proof badge */}
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <div className="mono-num min-w-0 truncate text-[9px] font-medium uppercase tracking-[0.08em] text-[#767770] md:text-[10px]">
+                            {physicalTag}
+                          </div>
+                          {bom && (
+                            <span
+                              title={`Stage 1 Desk Proof: test bare on your desk over USB-C for ~$${bom.stage1Usd} with zero 3D printing`}
+                              className="mono-num hidden shrink-0 whitespace-nowrap rounded-full bg-[#347252]/10 px-1.5 py-0.5 text-[9.5px] font-medium text-[#2A5E43] sm:inline"
+                            >
+                              Desk proof ~${bom.stage1Usd}
+                            </span>
+                          )}
                         </div>
                       </div>
 

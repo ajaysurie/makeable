@@ -1,14 +1,15 @@
 import type { DeviceDesign } from "@/types/hardware";
 
 export const STARTER_PRESETS: DeviceDesign[] = [
-  // ── 01 · WANE (LANTERN) ────────────────────────────────────────────────────
+  // ── 01 · FLIP LAMP (LANTERN) ───────────────────────────────────────────────
   {
     id: "wane",
-    code: "WN–01",
-    name: "Wane",
+    code: "FL–01",
+    name: "Flip Lamp",
+    literalTitle: "20-Min Reading Hourglass",
     categoryLabel: "FLIP-OVER READING HOURGLASS",
     tagline:
-      "A reading light that is its own hourglass — flip it and twenty minutes of warm light drain down the fluted glass until the room is dark.",
+      "Flip Lamp is a bedtime reading light that is its own hourglass — turn it upside down and twenty minutes of warm light drain down the fluted glass until the room is dark.",
     prompt:
       "A flip-over bedside reading lantern with a 32-flute frosted opal chimney, turned oiled-walnut pedestal, knurled brass warmth band, 6-DoF flip IMU, and 8-LED RGBW warm light column that drains like luminous sand over twenty minutes.",
     form: "lantern",
@@ -21,7 +22,7 @@ export const STARTER_PRESETS: DeviceDesign[] = [
       tech: "oled",
       theme: "lantern",
       resolution: [128, 64],
-      headline: "WANE",
+      headline: "FLIP LAMP",
       subline: "20 MIN LIGHT SAND",
       accentHex: "#FF954B",
     },
@@ -48,14 +49,14 @@ export const STARTER_PRESETS: DeviceDesign[] = [
       ambientGlowHex: "#FF954B",
     },
     world: "light",
-    galleryHook: "Flip to pour twenty minutes",
-    physicalTag: "FLUTED OPAL · FLIP IMU",
+    galleryHook: "Turn upside down to pour 20 minutes of warm page light",
+    physicalTag: "FLUTED LAMP · FLIP SENSOR",
     backdropHex: "#DDD4C5",
     productBrief: {
       moment:
         "Bedtime reading, late-night wind-down, and quiet timers where warm page light drains away naturally instead of buzzing an alarm.",
       ritual:
-        "Lift Wane by its walnut foot, turn it over, and set it down. The fluted column fills and starts sinking. Flip mid-run and time spent becomes time left, same as sand; twist the brass collar for warmth or lay it on its side to switch it off.",
+        "Lift Flip Lamp by its walnut foot, turn it over, and set it down. The fluted column fills and starts sinking. Flip mid-run and time spent becomes time left, same as sand; twist the brass collar for warmth or lay it on its side to switch it off.",
       antiFeatures: [
         "No screen — ambient only",
         "Zero phone app",
@@ -63,7 +64,7 @@ export const STARTER_PRESETS: DeviceDesign[] = [
       ],
       capabilityIds: ["ambient-glow", "rotary-ring", "imu-compass", "offline-hermit"],
       howItWorks: [
-        "An LSM6DS3TR-C 6-DoF accelerometer feels when you flip Wane upside down (reversing remaining time like real sand) or lay it sideways to sleep.",
+        "An LSM6DS3TR-C 6-DoF accelerometer feels when you turn Flip Lamp upside down (reversing remaining time like real sand) or lay it sideways to sleep.",
         "Warm-white RGBW NeoPixels stand vertically inside the 32-flute opal chimney, turning remaining minutes into three candles of soft 2200–3000K reading glow.",
         "A STEMMA QT rotary encoder coupled to the knurled brass collar lets you trim color warmth without touching a menu.",
         "Seeed XIAO ESP32S3 and a 1200mAh LiPo pack sit inside the Ø78mm walnut pedestal with USB-C recharging and a power-cut sleep switch.",
@@ -116,7 +117,7 @@ export const STARTER_PRESETS: DeviceDesign[] = [
         },
       ],
     },
-    silkscreenTop: "WN–01 // WANE",
+    silkscreenTop: "FL–01 // FLIP LAMP",
     firmwareStack: "CircuitPython 9 (neopixel RGBW + adafruit_lsm6ds + seesaw)",
     firmwareSnippet: `import board, time, neopixel
 from adafruit_seesaw import seesaw, rotaryio
@@ -164,21 +165,27 @@ while True:
     printGramsEst: 118,
     honestLimits: [
       "Idle drain: dark NeoPixels still draw ~1mA each. Add a MOSFET or power-switch pin to cut LED rail in sleep, or 8–32 idle LEDs flatten the LiPo in days.",
-      "Brightness: Wane gives about three candles of light — enough for a book page at 30cm, not a room. The last five minutes are for finishing a sentence, not a chapter.",
+      "Brightness: Flip Lamp gives about three candles of light — enough for a book page at 30cm, not a room. The last five minutes are for finishing a sentence, not a chapter.",
       "Print the 32-flute chimney in clear PETG (vase mode / 2 perimeters) or translucent opal PLA so the inner light spine blurs into a continuous glow.",
+    ],
+    stage1Tests: [
+      "Plug XIAO + IMU + NeoPixel stick into laptop USB-C and flip the board upside down — confirm the warm light bar fills and drains cleanly.",
+      "Stand the lit LED strip inside a frosted water glass or rolled parchment paper at 30cm — check if 3 candles of light feels cozy enough to read a page.",
+      "Test laying the board on its side to verify instant sleep before committing to printing the 32-flute chimney.",
     ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 02 · OMEN (GAUGE) ──────────────────────────────────────────────────────
+  // ── 02 · RAIN DIAL (GAUGE) ─────────────────────────────────────────────────
   {
     id: "omen",
-    code: "OM–02",
-    name: "Omen",
+    code: "RD–02",
+    name: "Rain Dial",
+    literalTitle: "Knock-to-Check Weather Needle",
     categoryLabel: "RAIN-WARNING BAROMETER NEEDLE",
     tagline:
-      "A vintage-poise desk or entryway dial whose vermilion needle points to how many minutes you have before it rains — knock twice to ask.",
+      "Rain Dial sits by your door and sweeps a vermilion needle to show how many minutes you have before it rains — knock twice to ask.",
     prompt:
       "A screenless circular matte-ceramic and brass analog rain-warning gauge tilted 12 degrees on folded brass easel feet, with a physical SG90 needle sweeping a 7-station NOW to DRY rain scale, knock-to-wake IMU, and Wi-Fi Open-Meteo precipitation forecast.",
     form: "gauge",
@@ -191,7 +198,7 @@ while True:
       tech: "oled",
       theme: "gauge",
       resolution: [128, 64],
-      headline: "OMEN",
+      headline: "RAIN DIAL",
       subline: "MINUTES UNTIL RAIN",
       accentHex: "#D94B2B",
     },
@@ -219,14 +226,14 @@ while True:
       gaugeScaleMax: 90,
     },
     world: "kinetic",
-    galleryHook: "Knock twice; rain in minutes",
-    physicalTag: "NO SCREEN · SERVO",
+    galleryHook: "Tap the dial by your door; brass needle points to minutes until rain",
+    physicalTag: "ANALOG NEEDLE · NO SCREEN",
     backdropHex: "#E8E5DA",
     productBrief: {
       moment:
         "Grabbing your keys by the front door and knowing in one physical glance whether you need a coat — zero phone unlock, zero glowing pixels.",
       ritual:
-        "Knock twice on Omen's bezel the way people tap an old brass barometer. The vermilion needle swings with a soft 0.3s whirr, checks live 15-minute precipitation from Open-Meteo, and settles on NOW · 15 · 30 · 45 · 60 · 90 · DRY while you put on your shoes.",
+        "Knock twice on Rain Dial's bezel the way people tap an old brass barometer. The vermilion needle swings with a soft 0.3s whirr, checks live 15-minute precipitation from Open-Meteo, and settles on NOW · 15 · 30 · 45 · 60 · 90 · DRY while you put on your shoes.",
       antiFeatures: [
         "No screen — ambient only",
         "Zero phone app or API key",
@@ -278,7 +285,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "OM–02 // OMEN",
+    silkscreenTop: "RD–02 // RAIN DIAL",
     firmwareStack: "CircuitPython 9 (pwmio + adafruit_motor.servo + Open-Meteo minutely_15)",
     firmwareSnippet: `import board, time, pwmio
 from adafruit_motor import servo
@@ -314,18 +321,24 @@ while True:
       "Holding & power: wire a 4700µF reservoir capacitor across servo 5V/GND so startup current never browns out the MCU, and balance the needle (<2g) so it holds by gear friction once PWM cuts loose.",
       "Keep rear case depth ≥36mm so the 34×16×31mm SG90 pocket, mounting ears, and 3-wire harness stay completely enclosed.",
     ],
+    stage1Tests: [
+      "Tape a cut-out paper arrow onto the $6 SG90 servo horn and power over USB-C — confirm all 7 stations (NOW to DRY) read clearly from 6 feet away.",
+      "Tap the desk twice next to the accelerometer and confirm it fetches Open-Meteo rain timing and detaches PWM so the servo rests dead silent.",
+      "Check whether the brief 0.3s servo whirr feels charming by the front door before printing the circular bezel.",
+    ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 03 · MAGPIE (WAND) ─────────────────────────────────────────────────────
+  // ── 03 · COLOR WAND (WAND) ─────────────────────────────────────────────────
   {
     id: "magpie",
-    code: "MG–03",
-    name: "Magpie",
+    code: "CW–03",
+    name: "Color Wand",
+    literalTitle: "Color-Stealing Musical Stick",
     categoryLabel: "COLOR-STEALING MUSICAL WAND",
     tagline:
-      "A wand that steals the color of whatever you touch it to, glows that color along its spine, and sings it back as a note.",
+      "Color Wand steals the color of whatever you touch it to, glows that color along its spine, and sings it back as a musical note.",
     prompt:
       "An ergonomic matte-ceramic handheld optical wand with an 11-degree oblique twin-lens nose housing a TCS34725 RGB color sensor and VL53L0X ToF ranger, a single vermilion thumb trigger, an 8-LED RGBW memory spine, and an I2S speaker that sings each stolen color as a musical note.",
     form: "wand",
@@ -338,7 +351,7 @@ while True:
       tech: "oled",
       theme: "wand",
       resolution: [128, 64],
-      headline: "MAGPIE",
+      headline: "COLOR WAND",
       subline: "STEAL COLOR · SING NOTE",
       accentHex: "#F2572B",
     },
@@ -365,14 +378,14 @@ while True:
       ambientGlowHex: "#F2572B",
     },
     world: "field",
-    galleryHook: "Steal colors; sing them back",
-    physicalTag: "COLOR OPTICS · AUDIO",
+    galleryHook: "Touch a leaf, sock, or book to steal its color and play it as a note",
+    physicalTag: "COLOR SENSOR · SPEAKER",
     backdropHex: "#DBE1DE",
     productBrief: {
       moment:
         "Backyard color scavenger hunts with kids, sampling real-world pigments on a walk, or turning a bookshelf, sweater, and houseplant into an 8-note melody.",
       ritual:
-        "Press Magpie's twin-lens nose against a leaf, a mug, or a rug and squeeze the vermilion thumb trigger. The nose flashes white, the next light along the shaft turns leaf-green, and the wand sings that green's note. Fill the spine, then squeeze in mid-air to play your stolen colors as a tune.",
+        "Press Color Wand's twin-lens nose against a leaf, a mug, or a rug and squeeze the vermilion thumb trigger. The nose flashes white, the next light along the shaft turns leaf-green, and the wand sings that green's note. Fill the spine, then squeeze in mid-air to play your stolen colors as a tune.",
       antiFeatures: [
         "No screen — ambient only",
         "Zero phone app",
@@ -442,7 +455,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "MG–03 // MAGPIE",
+    silkscreenTop: "CW–03 // COLOR WAND",
     firmwareStack: "CircuitPython 9 (adafruit_tcs34725 + adafruit_vl53l0x + audiobusio + neopixel)",
     firmwareSnippet: `import board, digitalio, time, colorsys, neopixel
 import adafruit_tcs34725, adafruit_vl53l0x
@@ -483,18 +496,24 @@ while True:
       "Missing colors: RGB LEDs cannot glow true brown, grey, or black — dark shades return warm amber or play a low percussion thunk without filling a slot.",
       "VL53L0X and TCS34725 both default to I2C 0x29: wire VL53L0X XSHUT to D2 to reassign 0x30 at boot. Both 148mm halves pack cleanly in parallel Z rows on a 256×256mm bed.",
     ],
+    stage1Tests: [
+      "Rubber-band the XIAO, TCS34725 color sensor, and NeoPixel stick to a wooden ruler over USB-C — press against 5 household items and verify accurate colors.",
+      "Check if the mini speaker plays pleasant musical notes at arm's length and whether kids keep grabbing it after 10 minutes.",
+      "Verify the black tape/cardboard shroud around the color sensor blocks room glare before printing the 148mm wand shell.",
+    ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 04 · SIP (TRAY) ────────────────────────────────────────────────────────
+  // ── 04 · COFFEE COASTER (TRAY) ─────────────────────────────────────────────
   {
     id: "sip",
-    code: "SP–04",
-    name: "Sip",
+    code: "CC–04",
+    name: "Coffee Coaster",
+    literalTitle: "Mug-Temp Light Dish",
     categoryLabel: "THERMAL MUG LANDING DISH",
     tagline:
-      "A stoneware-inspired dish that glows amber while your coffee is too hot, breathes warm white in your 130–145 °F sip window, and blinks at last call.",
+      "Coffee Coaster is a stoneware-inspired dish that glows amber while your drink is scalding, breathes warm white in your 130–145 °F sip window, and blinks at last call.",
     prompt:
       "An ultra-low 16mm concave matte-ceramic mug coaster and landing dish with a central open MLX90614 infrared underside eye, recessed 24-LED warm RGBW diffuser ring, quiet chime, and USB-C power with zero lithium battery under hot mugs.",
     form: "tray",
@@ -507,7 +526,7 @@ while True:
       tech: "oled",
       theme: "tray",
       resolution: [128, 64],
-      headline: "SIP",
+      headline: "COFFEE COASTER",
       subline: "130–145 °F WINDOW",
       accentHex: "#FFB03E",
     },
@@ -534,14 +553,14 @@ while True:
       ambientGlowHex: "#FFB03E",
     },
     world: "surface",
-    galleryHook: "Catch the perfect sip",
-    physicalTag: "THERMAL · USB-C DISH",
+    galleryHook: "Glows amber while scalding, warm white at 135 °F, blinks before cold",
+    physicalTag: "IR TEMP EYE · USB-C DISH",
     backdropHex: "#E6DCD0",
     productBrief: {
       moment:
         "Pouring morning coffee or oolong tea, getting pulled into work, and never again taking a scalding first sip or discovering an hour later your mug went cold.",
       ritual:
-        "Pour, set your mug into Sip's shallow concave dish, and walk away. The recessed inner halo burns deep vermilion while too hot, breathes warm gold-white once when it enters your 130–145 °F window, and gives two soft blinks at last call. Lift the mug and it goes dark.",
+        "Pour, set your mug into Coffee Coaster's shallow concave dish, and walk away. The recessed inner halo burns deep vermilion while too hot, breathes warm gold-white once when it enters your 130–145 °F window, and gives two soft blinks at last call. Lift the mug and it goes dark.",
       antiFeatures: [
         "No screen — ambient only",
         "No lithium battery under a 180 °F mug (USB-C powered)",
@@ -584,7 +603,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "SP–04 // SIP",
+    silkscreenTop: "CC–04 // COFFEE COASTER",
     firmwareStack: "CircuitPython 9 (adafruit_mlx90614 + neopixel RGBW + pwmio)",
     firmwareSnippet: `import board, time, pwmio, neopixel
 import adafruit_mlx90614
@@ -623,18 +642,24 @@ while True:
       "Open IR eye: standard glass and acrylic block far-infrared completely, so the center aperture stays open above a raised drip rim (survives rings of drips, not a tipped mug).",
       "USB-C only (no LiPo cell under a 180 °F mug) and print in PETG or mount under a drilled stoneware coaster with a cork thermal break.",
     ],
+    stage1Tests: [
+      "Set your favorite ceramic mug over the bare MLX90614 sensor on two pencils — log the exact underside reading when the coffee tastes ideal to you.",
+      "Verify your daily mug isn't vacuum-insulated stainless steel (double-wall mugs hide heat from far-IR sensors).",
+      "Check the 24-LED warm white glow under a sheet of parchment paper before printing the PETG dish.",
+    ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 05 · CHIT (DESK THERMAL PRINTER) ───────────────────────────────────────
+  // ── 05 · CHIT PRINTER (DESK THERMAL PRINTER) ───────────────────────────────
   {
     id: "chit",
-    code: "CH–05",
-    name: "Chit",
+    code: "CP–05",
+    name: "Chit Printer",
+    literalTitle: "Mini Desk Receipt Printer",
     categoryLabel: "ONE-BUTTON PAPER PRINTER",
     tagline:
-      "Matte ceramic kitchen wedge with ONE giant vermilion key — press to print a tear-off daily mission, grocery stub, or love note.",
+      "Chit Printer is a matte ceramic desk wedge with one giant vermilion key — press to print a tear-off daily mission, chore stub, or note on paper.",
     prompt:
       "A screenless matte ceramic countertop printer with a top thermal receipt slot and a single satisfying vermilion mechanical switch that prints crisp ink-free paper tickets on demand.",
     form: "desk",
@@ -647,7 +672,7 @@ while True:
       tech: "oled",
       theme: "chit",
       resolution: [128, 64],
-      headline: "PRINT CHIT",
+      headline: "CHIT PRINTER",
       subline: "58MM THERMAL PAPER",
       accentHex: "#FF5A1F",
     },
@@ -672,14 +697,14 @@ while True:
       hasThermalPaperSlot: true,
     },
     world: "paper",
-    galleryHook: "Print a little ritual",
-    physicalTag: "THERMAL PAPER",
+    galleryHook: "Press one key to print chores, notes, or daily prompts on paper",
+    physicalTag: "58MM THERMAL PAPER",
     backdropHex: "#E9DED3",
     productBrief: {
       moment:
         "Kitchen-counter clarity: turning vague intentions, errands, or morning surprises into a physical paper slip you actually carry.",
       ritual:
-        "Tap the single vermilion key once while coffee brews. Chit chirps softly, feeds 7cm of warm 58mm paper out the top tear-bar, and gives you one crisp task, weather brief, or family prompt.",
+        "Tap the single vermilion key once while coffee brews. Chit Printer chirps softly, feeds 7cm of warm 58mm paper out the top tear-bar, and gives you one crisp task, weather brief, or family prompt.",
       antiFeatures: [
         "No screen — ambient only",
         "Zero phone app",
@@ -738,7 +763,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "CH–05 // CHIT",
+    silkscreenTop: "CP–05 // CHIT PRINTER",
     firmwareStack: "CircuitPython 9 (adafruit_thermal_printer + wifi)",
     firmwareSnippet: `import board, busio, digitalio, time
 import adafruit_thermal_printer
@@ -763,22 +788,28 @@ while True:
     printHoursEst: 4.8,
     printGramsEst: 118,
     honestLimits: [
-      "Thermal printheads spike to 1.5–2.0A while printing — power Chit from a 5V/2A USB-C wall adapter for crisp dark blacks (a small LiPo alone will print faint).",
+      "Thermal printheads spike to 1.5–2.0A while printing — power Chit Printer from a 5V/2A USB-C wall adapter for crisp dark blacks (a small LiPo alone will print faint).",
       "Leave a hinged top hatch so dropping in a fresh $1 58mm×30mm receipt roll takes 5 seconds without tools.",
       "Thermal paper fades if left on a sunny car dashboard — perfect for daily chits, not 10-year archival records.",
+    ],
+    stage1Tests: [
+      "Wire the 58mm thermal printer to 5V/2A + Feather TX and print 3 test slips bare on your desk to verify dark, crisp text.",
+      "Put the printer on your kitchen counter for two days — see if ripping off a paper slip actually sticks better than phone reminders.",
+      "Measure paper curl and tear bar angle before printing the angled desk enclosure.",
     ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 06 · TOUCHSTONE (DIAL NFC AUDIO DOCK) ──────────────────────────────────
+  // ── 06 · STORY DOCK (DIAL NFC AUDIO DOCK) ──────────────────────────────────
   {
     id: "touchstone",
-    code: "TS–06",
-    name: "Touchstone",
+    code: "SD–06",
+    name: "Story Dock",
+    literalTitle: "Screen-Free NFC Audio Player",
     categoryLabel: "NFC AUDIO & STORY DOCK",
     tagline:
-      "Screen-free oiled-walnut story & music dock — drop a wooden token on the brass ring to play, twist the dial for volume.",
+      "Story Dock is a screen-free oiled-walnut story & music player — drop a wooden token on the brass ring to play, twist the dial for volume.",
     prompt:
       "A screenless oiled-walnut bedside audio dock with a recessed concentric brass NFC landing pad, warm breathing amber light halo, knurled volume ring, and enclosed I2S speaker so kids or adults trigger stories and albums by setting down physical wooden tokens.",
     form: "dial",
@@ -791,7 +822,7 @@ while True:
       tech: "oled",
       theme: "touchstone",
       resolution: [128, 64],
-      headline: "TOUCHSTONE",
+      headline: "STORY DOCK",
       subline: "DROP TOKEN TO PLAY",
       accentHex: "#F5A65B",
     },
@@ -818,14 +849,14 @@ while True:
       ambientGlowHex: "#F5A65B",
     },
     world: "sound",
-    galleryHook: "Drop a wooden story",
-    physicalTag: "NFC · AUDIO",
+    galleryHook: "Drop a wooden token on the ring to play bedtime stories or albums",
+    physicalTag: "NFC TOKENS · SPEAKER",
     backdropHex: "#E0D5C4",
     productBrief: {
       moment:
         "Screen-free bedtime stories, vinyl-like album rituals, and calm morning routines without unlocking a phone.",
       ritual:
-        "Pick a carved wooden disc from the tray, set it onto the recessed brass ring, and watch the amber halo swell as audio begins. Lift the token to pause; twist the knurled bezel for volume.",
+        "Pick a carved wooden token from the tray, set it onto Story Dock's recessed brass ring, and watch the amber halo swell as audio begins. Lift the token to pause; twist the knurled bezel for volume.",
       antiFeatures: [
         "No screen — ambient only",
         "Zero phone app",
@@ -895,7 +926,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "TS–06 // TOUCHSTONE",
+    silkscreenTop: "SD–06 // STORY DOCK",
     firmwareStack: "CircuitPython 9 (adafruit_pn532 + audiobusio I2S + neopixel)",
     firmwareSnippet: `import board, time, audiobusio, audiocore, neopixel
 from adafruit_pn532.i2c import PN532_I2C
@@ -931,18 +962,24 @@ while True:
       "Wire MAX98357A VIN directly to the LiPo BAT rail so loud voice peaks never brown out the 3.3V regulator.",
       "Bridge A0 on the STEMMA rotary encoder (0x36 → 0x37) so it clears the Feather's onboard fuel gauge.",
     ],
+    stage1Tests: [
+      "Stick NTAG215 stickers under 3 coasters or wooden blocks and test reading UIDs through a 3mm piece of cardboard before printing or turning wood.",
+      "Play a full bedtime story through the MAX98357A speaker at bedroom distance to verify zero hiss and comfortable volume range.",
+      "Check that lifting a token pauses reliably and dropping another switches tracks in under half a second.",
+    ],
     kidSafe: true,
     synthesizedBy: "preset",
   },
 
-  // ── 07 · BEACON (FIELD LORA PAGER) ─────────────────────────────────────────
+  // ── 07 · TRAIL PAGER (FIELD LORA PAGER) ────────────────────────────────────
   {
     id: "beacon",
-    code: "BC–07",
-    name: "Beacon",
+    code: "TP–07",
+    name: "Trail Pager",
+    literalTitle: "2-Mile Off-Grid LoRa Radio",
     categoryLabel: "OFF-GRID LORA PAGER",
     tagline:
-      "Anodized 2-mile off-grid 915MHz LoRa pocket communicator with stubby antenna, compass bearing, and glove-friendly keys.",
+      "Trail Pager is an anodized 2-mile off-grid 915MHz LoRa pocket communicator with stubby antenna, compass bearing, and glove-friendly keys.",
     prompt:
       "A rugged anodized-aluminum field radio built around a 915MHz LoRa ESP32-S3 transceiver with external stubby SMA antenna, crisp OLED status readout, magnetic compass bearing to teammates, haptic confirmation, and three mechanical keys.",
     form: "field",
@@ -955,7 +992,7 @@ while True:
       tech: "oled",
       theme: "beacon",
       resolution: [128, 64],
-      headline: "LORA 915 MHZ",
+      headline: "TRAIL PAGER",
       subline: "BASECAMP · 1.4 KM NE",
       accentHex: "#38BDF8",
     },
@@ -980,14 +1017,14 @@ while True:
       hasAntenna: true,
     },
     world: "field",
-    galleryHook: "Find your people offline",
-    physicalTag: "LORA · FIELD",
+    galleryHook: "Ping your group on ski slopes or trails with zero cell service",
+    physicalTag: "LORA 915MHZ · OFF-GRID",
     backdropHex: "#D8DFDF",
     productBrief: {
       moment:
         "Staying linked across ski slopes, national parks, and music festivals when cell towers disappear and batteries freeze.",
       ritual:
-        "Twist the knurled dial to pick a preset check-in ('AT LIFT', 'MEET CAMP', 'ALL GOOD'), hit the vermilion SEND key, and feel a crisp double-thump when your sibling Beacon acknowledges 2 miles away.",
+        "Twist the knurled dial to pick a preset check-in ('AT LIFT', 'MEET CAMP', 'ALL GOOD'), hit the vermilion SEND key, and feel a crisp double-thump when a teammate's Trail Pager acknowledges 2 miles away.",
       antiFeatures: [
         "Zero phone app",
         "Weeks of battery life",
@@ -1055,7 +1092,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "BC–07 // BEACON",
+    silkscreenTop: "TP–07 // TRAIL PAGER",
     firmwareStack: "Arduino / Meshtastic-compatible RadioLib SX1262",
     firmwareSnippet: `#include <RadioLib.h>
 
@@ -1077,20 +1114,26 @@ void sendPing() {
     honestLimits: [
       "NEVER power up or transmit on LoRa without the 915MHz SMA antenna screwed on — un-terminated RF can damage the transceiver amplifier.",
       "915MHz is license-free ISM band in North America; use an 868MHz module if operating in Europe.",
-      "Keep rear magnets off Beacon so the LSM303AGR compass stays true.",
+      "Keep rear magnets off Trail Pager so the LSM303AGR compass stays true.",
+    ],
+    stage1Tests: [
+      "Snap two Feather + RFM95W boards together on USB battery packs and walk 4 blocks apart to confirm clean 915MHz packet pings.",
+      "Verify you can read the OLED status line outdoors in bright sunlight and feel the haptic buzz through a jacket pocket.",
+      "Check SMA/u.FL antenna cable strain relief before printing the ruggedized field shell.",
     ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 08 · HEARTH (TILE MMWAVE PRESENCE TOTEM) ───────────────────────────────
+  // ── 08 · PRESENCE LIGHT (TILE MMWAVE PRESENCE TOTEM) ───────────────────────
   {
     id: "hearth",
-    code: "HR–08",
-    name: "Hearth",
-    categoryLabel: "SCREENLESS RADAR TOTEM",
+    code: "PL–08",
+    name: "Presence Light",
+    literalTitle: "Radar Ambient Wall Glow",
+    categoryLabel: "RADAR AMBIENT WALL LIGHT",
     tagline:
-      "Frosted translucent light stone with 24GHz mmWave presence radar & air sensing — wakes as you enter and breathes warm light.",
+      "Presence Light is a frosted translucent light stone with 24GHz mmWave radar and air sensing — warms gently as you enter and fades dark when the room empties.",
     prompt:
       "A completely screenless frosted polycarbonate room totem powered by a 24GHz mmWave radar presence sensor, BME680 air-quality monitor, diffused RGBW warm-light matrix, and subtle haptic pulse — zero numbers, zero apps, pure calm light.",
     form: "tile",
@@ -1103,7 +1146,7 @@ void sendPing() {
       tech: "oled",
       theme: "hearth",
       resolution: [128, 64],
-      headline: "PRESENCE WARM",
+      headline: "PRESENCE LIGHT",
       subline: "CO2 CLEAR · 6 BPM",
       accentHex: "#FA8231",
     },
@@ -1129,14 +1172,14 @@ void sendPing() {
       ambientGlowHex: "#FA8231",
     },
     world: "light",
-    galleryHook: "Let the room breathe",
-    physicalTag: "PRESENCE · LIGHT",
+    galleryHook: "Warms gently when someone walks in; fades dark when the room empties",
+    physicalTag: "MMWAVE RADAR · GLOW",
     backdropHex: "#D5D0C8",
     productBrief: {
       moment:
         "Making a studio, bedroom, or entryway feel gently alive — signaling stuffy air or pacing evening breath without a single pixel of text.",
       ritual:
-        "Walk into the room and Hearth's 24GHz radar senses you through the frosted shell, blooming a warm hearth ember. If indoor air goes stale, its halo shifts to soft terracotta until you crack a window. Tap once for a 3-minute 6-BPM breathing wave.",
+        "Walk into the room and Presence Light's 24GHz radar senses you through the frosted shell, blooming a warm amber glow. If indoor air goes stale, its halo shifts to soft terracotta until you crack a window. Tap once for a 3-minute 6-BPM breathing wave.",
       antiFeatures: [
         "No screen — ambient only",
         "Zero phone app",
@@ -1189,13 +1232,13 @@ void sendPing() {
           role: "Palm Breath Pulse",
           query: "DRV2605L haptic",
           preferredVendor: "adafruit",
-          why: "Adds a gentle tactile heartbeat if you pick Hearth up for eyes-closed breathing.",
+          why: "Adds a gentle tactile heartbeat if you pick Presence Light up for eyes-closed breathing.",
           quantity: 1,
           meshPartId: "audio",
         },
       ],
     },
-    silkscreenTop: "HR–08 // HEARTH",
+    silkscreenTop: "PL–08 // PRESENCE LIGHT",
     firmwareStack: "ESPHome / Arduino ESP32 (24GHz mmWave + FastLED RGBW + BME680)",
     firmwareSnippet: `#include <Adafruit_NeoPixel.h>
 
@@ -1220,22 +1263,28 @@ void loop() {
     printHoursEst: 2.9,
     printGramsEst: 62,
     honestLimits: [
-      "24GHz mmWave radar draws ~75mA continuously — run Hearth off a sleek USB-C wall cable for 24/7 presence or expect ~14 hours unplugged.",
+      "24GHz mmWave radar draws ~75mA continuously — run Presence Light off a sleek USB-C wall cable for 24/7 presence or expect ~14 hours unplugged.",
       "Mount the BME680 near a bottom vent slot away from the LED matrix so warm LEDs never skew air temperature readings.",
       "24GHz radar can see through thin drywall — set max range gate to 2.5m in firmware to ignore hallway footsteps.",
+    ],
+    stage1Tests: [
+      "Mount the bare XIAO + 24GHz mmWave radar + NeoPixels on your wall with painter's tape for an evening to tune detection range without false pets/fan triggers.",
+      "Confirm the radar still detects you sitting completely still reading after 10 minutes (where cheap PIR motion sensors fail).",
+      "Hold frosted polycarbonate or parchment over the LEDs to pick the exact warm glow intensity before printing.",
     ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 09 · LOOM (FIELD POCKET SYNTH) ─────────────────────────────────────────
+  // ── 09 · CHORD PAD (FIELD POCKET SYNTH) ────────────────────────────────────
   {
     id: "loom",
-    code: "LM–09",
-    name: "Loom",
-    categoryLabel: "EXPOSED-PCB SYNTH DECK",
+    code: "CH–09",
+    name: "Chord Pad",
+    literalTitle: "4-Key Pocket Chord Synth",
+    categoryLabel: "4-KEY POCKET CHORD SYNTH",
     tagline:
-      "Smoked polycarbonate pocket chord & drum machine with 4 Kailh Choc keys, RP2040 zero-latency audio, and exposed silkscreen.",
+      "Chord Pad is a smoked polycarbonate pocket chord & drum machine with 4 Kailh Choc keys, RP2040 zero-latency audio, and a brass voicing dial.",
     prompt:
       "A playful smoked-polycarbonate exposed-PCB pocket instrument built on Feather RP2040 with 4 low-profile mechanical Choc chord keys, a Bourns detent BPM/voicing wheel, a slim 0.91-inch telemetry OLED, and an I2S oval speaker.",
     form: "field",
@@ -1248,7 +1297,7 @@ void loop() {
       tech: "oled",
       theme: "loom",
       resolution: [128, 32],
-      headline: "F MAJ7 · 96 BPM",
+      headline: "CHORD PAD",
       subline: "LO-FI TAPE KIT",
       accentHex: "#F97316",
     },
@@ -1270,14 +1319,14 @@ void loop() {
       useMagnets: false,
     },
     world: "sound",
-    galleryHook: "Play four pocket chords",
-    physicalTag: "FOUR KEYS",
+    galleryHook: "Four mechanical keys and a brass dial for instant lo-fi chords",
+    physicalTag: "4 CHOC KEYS · SYNTH",
     backdropHex: "#D4D6D0",
     productBrief: {
       moment:
         "Jamming on rich lo-fi seventh chords on the couch or train in 3 seconds flat — zero DAW, zero Bluetooth lag, zero phone.",
       ritual:
-        "Flip the physical power switch and Loom boots in 100ms. Tap the four hot-swap mechanical Choc keys to strum chord progressions while twisting the Bourns wheel to morph tape wobble, octave, and drum groove.",
+        "Flip the physical power switch and Chord Pad boots in 100ms. Tap the four hot-swap mechanical Choc keys to strum chord progressions while twisting the Bourns wheel to morph tape wobble, octave, and drum groove.",
       antiFeatures: [
         "Zero phone app",
         "Under $65 total",
@@ -1337,7 +1386,7 @@ void loop() {
         },
       ],
     },
-    silkscreenTop: "LM–09 // LOOM",
+    silkscreenTop: "CH–09 // CHORD PAD",
     firmwareStack: "CircuitPython 9 (synthio + audiobusio I2S)",
     firmwareSnippet: `import board, audiobusio, synthio, keypad
 
@@ -1365,18 +1414,24 @@ while True:
       "Zero Wi-Fi/BLE radio by design — RP2040 keeps synth latency rock-steady and avoids RF hum in the amp.",
       "Expect ~20 tidy solder joints across the 4 Choc sockets, Bourns encoder, and I2S amp breakout.",
     ],
+    stage1Tests: [
+      "Plug the Feather RP2040 + I2S speaker + 4 switches on a breadboard over USB-C and play 4 chord progressions to verify zero-latency polyphony.",
+      "Test chord-voicing detents on the rotary encoder and confirm the onboard speaker sounds warm without rattling.",
+      "Check finger spacing across the 4 Kailh Choc switches before printing the slim pocket frame.",
+    ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
 
-  // ── 10 · PLINTH (DESK E-PAPER MONOLITH) ────────────────────────────────────
+  // ── 10 · FOCUS WEDGE (DESK E-PAPER MONOLITH) ───────────────────────────────
   {
     id: "plinth",
-    code: "PL–10",
-    name: "Plinth",
-    categoryLabel: "WALNUT E-PAPER MONOLITH",
+    code: "FW–10",
+    name: "Focus Wedge",
+    literalTitle: "e-Ink Pomodoro Desk Timer",
+    categoryLabel: "E-INK POMODORO DESK TIMER",
     tagline:
-      "Calm oiled-walnut e-paper focus wedge with a heavy brass detent dial and silent haptic ticks — runs months per charge.",
+      "Focus Wedge is an oiled-walnut e-Ink Pomodoro desk timer with a heavy brass detent dial and silent haptic ticks — runs months per charge.",
     prompt:
       "A warm oiled-walnut desk wedge with a glare-free 2.9-inch grayscale e-ink screen, heavy brass knurled rotary knob, and DRV2605L silent haptic clicks for setting deep-work blocks with your phone in another room.",
     form: "desk",
@@ -1389,7 +1444,7 @@ while True:
       tech: "eink",
       theme: "plinth",
       resolution: [296, 128],
-      headline: "45:00 DEEP",
+      headline: "FOCUS WEDGE",
       subline: "NO DISTRACTIONS",
       accentHex: "#1F2937",
     },
@@ -1411,14 +1466,14 @@ while True:
       useMagnets: false,
     },
     world: "paper",
-    galleryHook: "Give focus physical weight",
-    physicalTag: "E-INK · DIAL",
+    galleryHook: "Twist the brass dial to lock a focus block on glare-free e-Ink",
+    physicalTag: "2.9\" E-INK · BRASS DIAL",
     backdropHex: "#EAE5D9",
     productBrief: {
       moment:
         "Leaving your phone in another room while keeping an heirloom, glare-free focus block right under your monitor.",
       ritual:
-        "Twist the weighted brass dial in crisp 5-minute detents, push to commit, and feel one quiet haptic thump. E-paper shows remaining focus time like printed ink and gently double-taps your desk when the sprint completes.",
+        "Twist Focus Wedge's weighted brass dial in crisp 5-minute detents, push to commit, and feel one quiet haptic thump. Glare-free e-Ink shows remaining focus time like printed paper and gently double-taps your desk when the sprint completes.",
       antiFeatures: [
         "Zero phone app",
         "Weeks of battery life",
@@ -1478,7 +1533,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "PL–10 // PLINTH",
+    silkscreenTop: "FW–10 // FOCUS WEDGE",
     firmwareStack: "CircuitPython 9 (adafruit_il0373 + seesaw + drv2605)",
     firmwareSnippet: `import board, time
 from adafruit_seesaw import seesaw, rotaryio
@@ -1506,6 +1561,11 @@ while True:
       "E-ink refreshes take ~1.5 seconds; update once per minute rather than ticking every second.",
       "Bridge A0 on the STEMMA encoder (0x36 → 0x37) to clear the Feather's onboard fuel gauge.",
       "CNC-milled walnut shell is optional — wood-filled matte PLA prints the exact same wedge at home for $3.",
+    ],
+    stage1Tests: [
+      "Snap the 2.9\" e-Ink FeatherWing straight onto the ESP32-S3 Feather + STEMMA encoder (zero soldering!) and run two real 25-minute work sessions.",
+      "Check that partial e-Ink refreshes every minute stay crisp without distracting full-screen flashes.",
+      "Prop the bare stack against a book at 14° to confirm desk glanceability before printing the walnut/ceramic wedge.",
     ],
     kidSafe: false,
     synthesizedBy: "preset",

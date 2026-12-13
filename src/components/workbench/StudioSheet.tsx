@@ -43,6 +43,7 @@ export interface StudioSheetProps {
   lastSnapshotUrl?: string | null;
   byok: ByokSettings;
   onChangeByok: (next: ByokSettings) => void;
+  onPeekBareParts?: () => void;
 }
 
 const SHEET_TABS: Array<{
@@ -80,6 +81,7 @@ export function StudioSheet({
   lastSnapshotUrl,
   byok,
   onChangeByok,
+  onPeekBareParts,
 }: StudioSheetProps) {
   const handleRailClick = (tab: StudioSheetTab) => {
     if (isOpen && activeTab === tab) {
@@ -114,6 +116,11 @@ export function StudioSheet({
                 <h2 className="font-display truncate text-[15px] font-semibold text-[#232421]">
                   {design.name}
                 </h2>
+                {design.literalTitle && (
+                  <p className="truncate text-[11.5px] font-medium leading-snug text-[#4C4D48]">
+                    {design.literalTitle}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -203,6 +210,13 @@ export function StudioSheet({
                 selectedPartId={selectedPartId}
                 onHoverPart={onHoverPart}
                 onSelectPart={onSelectPart}
+                onChangeBuildMode={(mode) =>
+                  onChangeDesign((prev) =>
+                    prev.buildMode === mode ? prev : { ...prev, buildMode: mode },
+                  )
+                }
+                onPeekBareParts={onPeekBareParts}
+                onGoToPrintTab={() => onSelectTab("print")}
               />
             )}
 
