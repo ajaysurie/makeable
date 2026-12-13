@@ -1,0 +1,576 @@
+import { NextResponse } from "next/server";
+import { CATALOG_COMPONENTS, COMPONENT_BY_ID } from "@/data/components";
+import { DEFAULT_DESIGN } from "@/data/presets";
+import { generateFirmwareForDesign } from "@/lib/hardware/bomEngine";
+import { applyKidSafeMode, synthesizeLocalDesign } from "@/lib/hardware/vibeEngine";
+import type {
+  ByokSettings,
+  DeviceDesign,
+  DisplayTech,
+  FormFactorId,
+  MaterialId,
+  SparkVibeLevel,
+  VibeDialState,
+} from "@/types/hardware";
+
+interface SynthesizeRequestBody {
+  prompt?: string;
+  currentDesign?: DeviceDesign;
+  dials?: VibeDialState;
+  provider?: ByokSettings["provider"];
+  apiKey?: string;
+}
+
+type ResolvedProvider = "openai" | "anthropic" | "gemini";
+
+const VALID_FORMS = new Set<FormFactorId>(["field", "desk", "dial", "tile"]);
+const VALID_FINISHES = new Set<MaterialId>([
+  "ceramic",
+  "aluminum",
+  "pla",
+  "polycarbonate",
+  "walnut",
+]);
+const VALID_DISPLAY_TECH = new Set<DisplayTech>(["oled", "eink", "ips"]);
+const VALID_THEMES = new Set<DeviceDesign["display"]["theme"]>([
+  "sidequest",
+  "lodestone",
+  "plinth",
+  "chordling",
+  "daybreak",
+  "bloom",
+  "whyfinder",
+  "custom",
+]);
+const VALID_FILAMENTS = new Set<DeviceDesign["printFilament"]>([
+  "PLA Matte",
+  "PETG",
+  "PETG + TPU Bumper",
+]);
+
+function resolveProviderAndKey(
+  requestedProvider: ByokSettings["provider"] | undefined,
+  suppliedKey: string | undefined
+): { provider: ResolvedProvider; apiKey: string } | null {
+  const cleanKey = suppliedKey?.trim() ?? "";
+
+  if (requestedProvider && requestedProvider !== "auto") {
+    const envKey =
+      requestedProvider === "openai"
+        ? process.env.OPENAI_API_KEY
+        : requestedProvider === "anthropic"
+        ? process.env.ANTHROPIC_API_KEY
+        : process.env.GEMINI_API_KEY;
+    const key = cleanKey || envKey?.trim() || "";
+    return key ? { provider: requestedProvider, apiKey: key } : null;
+  }
+
+  if (cleanKey) {
+    if (cleanKey.startsWith("sk-ant-")) {
+      return { provider: "anthropic", apiKey: cleanKey };
+    }
+    if (cleanKey.startsWith("AIza")) {
+      return { provider: "gemini", apiKey: cleanKey };
+    }
+    return { provider: "openai", apiKey: cleanKey };
+  }
+
+  if (process.env.OPENAI_API_KEY?.trim()) {
+    return { provider: "openai", apiKey: process.env.OPENAI_API_KEY.trim() };
+  }
+  if (process.env.ANTHROPIC_API_KEY?.trim()) {
+    return { provider: "anthropic", apiKey: process.env.ANTHROPIC_API_KEY.trim() };
+  }
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    return { provider: "gemini", apiKey: process.env.GEMINI_API_KEY.trim() };
+  }
+
+  return null;
+}
+
+function buildCatalogPromptSummary(): string {
+  return CATALOG_COMPONENTS.map(
+    (c) =>
+      `- ${c.id} (${c.category}, $${c.priceUsd.toFixed(2)}, ${c.dimensionsMm.w}x${c.dimensionsMm.d}x${c.dimensionsMm.h}mm, ${c.bus}${c.i2cAddresses ? `, I2C:${c.i2cAddresses.join("/")}` : ""})`
+  ).join("\n");
+}
+
+function buildSystemPrompt(): string {
+  return `You are Detent's industrial-design and embedded-hardware architect.
+Turn the user's gadget idea into a buildable, honest off-the-shelf hardware specification as strict JSON ONLY (no markdown prose outside the JSON object).
+
+Use ONLY exact component IDs from this verified catalog:
+${buildCatalogPromptSummary()}
+
+Engineering rules:
+- If using m5stack-dial, set displayId: null, encoderId: null, keysId: null, audioId: null (it integrates screen, encoder, buzzer, RFID).
+- If using feather-esp32s3-tft, set displayId: null (it integrates a 240x135 color IPS + 3 buttons).
+- Never pair useMagnets: true with lsm303agr compass.
+- Keep enclosure dimensions large enough to clear the active components (width 76–150, depth 52–130, height 15–52, wall 2.0–3.2).
+
+Return JSON matching this shape:
+{
+  "name": "Short 1-2 word product name",
+  "code": "XX–09",
+  "categoryLabel": "UPPERCASE 2-3 WORD CATEGORY",
+  "tagline": "One crisp sentence describing the object",
+  "form": "field" | "desk" | "dial" | "tile",
+  "finish": "ceramic" | "aluminum" | "pla" | "polycarbonate" | "walnut",
+  "dimensions": { "width": 118, "depth": 72, "height": 24, "radius": 10, "wall": 2.4 },
+  "sparkVibe": 1 | 2 | 3 | 4 | 5,
+  "buildMode": "breakouts" | "custom-pcb",
+  "display": {
+    "enabled": true,
+    "tech": "oled" | "eink" | "ips",
+    "theme": "sidequest" | "lodestone" | "plinth" | "chordling" | "daybreak" | "bloom" | "whyfinder" | "custom",
+    "resolution": [128, 64],
+    "headline": "SHORT UPPERCASE",
+    "subline": "SHORT SUBLINE",
+    "accentHex": "#FF5A1F"
+  },
+  "controls": {
+    "hasEncoder": true,
+    "encoderKnurled": true,
+    "keyCount": 0 | 1 | 3 | 4,
+    "keyLabels": ["START", "SKIP", "DONE"],
+    "accentKeyIndex": 2
+  },
+  "modules": {
+    "computeId": "feather-esp32s3",
+    "displayId": "oled-13",
+    "encoderId": "stemma-encoder",
+    "keysId": "kailh-choc-keys",
+    "sensorIds": [],
+    "audioId": "piezo-buzzer",
+    "batteryId": "lipo-1200",
+    "useMagnets": false
+  },
+  "firmwareStack": "CircuitPython 9",
+  "printFilament": "PLA Matte" | "PETG" | "PETG + TPU Bumper",
+  "printHoursEst": 3.2,
+  "printGramsEst": 64,
+  "honestLimits": ["1-3 honest hardware tradeoffs"]
+}`;
+}
+
+function clamp(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function validComponentId(
+  id: unknown,
+  expectedCategory: string,
+  fallback: string | null
+): string | null {
+  if (id === null) return null;
+  if (typeof id !== "string") return fallback;
+  const comp = COMPONENT_BY_ID[id];
+  if (comp && comp.category === expectedCategory) return comp.id;
+  return fallback;
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> | null {
+  const stripped = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    const parsed: unknown = JSON.parse(stripped);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    const start = stripped.indexOf("{");
+    const end = stripped.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      try {
+        const parsed: unknown = JSON.parse(stripped.slice(start, end + 1));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function sanitizeLlmDesign(
+  raw: Record<string, unknown>,
+  fallback: DeviceDesign,
+  prompt: string,
+  provider: ResolvedProvider,
+  dials?: VibeDialState
+): DeviceDesign {
+  const name =
+    typeof raw.name === "string" && raw.name.trim().length > 0
+      ? raw.name.trim().slice(0, 36)
+      : fallback.name;
+  const code =
+    typeof raw.code === "string" && raw.code.trim().length > 0
+      ? raw.code.trim().slice(0, 10)
+      : fallback.code;
+
+  const form =
+    typeof raw.form === "string" && VALID_FORMS.has(raw.form as FormFactorId)
+      ? (raw.form as FormFactorId)
+      : fallback.form;
+  const finish =
+    typeof raw.finish === "string" && VALID_FINISHES.has(raw.finish as MaterialId)
+      ? (raw.finish as MaterialId)
+      : fallback.finish;
+
+  const rawDims =
+    raw.dimensions && typeof raw.dimensions === "object"
+      ? (raw.dimensions as Record<string, unknown>)
+      : {};
+  const width = Math.round(clamp(rawDims.width, 72, 160, fallback.dimensions.width));
+  const depth = Math.round(clamp(rawDims.depth, 48, 140, fallback.dimensions.depth));
+  const height = Math.round(clamp(rawDims.height, 14, 56, fallback.dimensions.height));
+  const maxR = Math.floor(Math.min(width, depth) / 2);
+  const radius = Math.round(clamp(rawDims.radius, 2, maxR, Math.min(maxR, fallback.dimensions.radius)));
+  const wall = Math.round(clamp(rawDims.wall, 1.8, 4.0, fallback.dimensions.wall) * 10) / 10;
+
+  const rawModules =
+    raw.modules && typeof raw.modules === "object"
+      ? (raw.modules as Record<string, unknown>)
+      : {};
+  const computeId =
+    validComponentId(rawModules.computeId, "compute", fallback.modules.computeId) ??
+    "feather-esp32s3";
+
+  let displayId = validComponentId(rawModules.displayId, "display", fallback.modules.displayId);
+  let encoderId = validComponentId(rawModules.encoderId, "controls", fallback.modules.encoderId);
+  let keysId = validComponentId(rawModules.keysId, "controls", fallback.modules.keysId);
+  let audioId = validComponentId(rawModules.audioId, "audio", fallback.modules.audioId);
+  const batteryId = validComponentId(rawModules.batteryId, "power", fallback.modules.batteryId);
+
+  if (encoderId && encoderId !== "stemma-encoder" && encoderId !== "bourns-pec11r") {
+    encoderId = fallback.modules.encoderId;
+  }
+  if (keysId && keysId !== "kailh-choc-keys") {
+    keysId = null;
+  }
+
+  if (computeId === "m5stack-dial") {
+    displayId = null;
+    encoderId = null;
+    keysId = null;
+    audioId = null;
+  } else if (computeId === "feather-esp32s3-tft") {
+    displayId = null;
+  }
+
+  const rawSensors = Array.isArray(rawModules.sensorIds) ? rawModules.sensorIds : [];
+  const sensorIds = Array.from(
+    new Set(
+      rawSensors
+        .filter((id): id is string => typeof id === "string")
+        .filter((id) => COMPONENT_BY_ID[id]?.category === "sensors")
+    )
+  ).slice(0, 4);
+
+  const useMagnets =
+    typeof rawModules.useMagnets === "boolean"
+      ? rawModules.useMagnets && !sensorIds.includes("lsm303agr")
+      : fallback.modules.useMagnets;
+
+  const rawDisplay =
+    raw.display && typeof raw.display === "object"
+      ? (raw.display as Record<string, unknown>)
+      : {};
+  const displayTech =
+    typeof rawDisplay.tech === "string" && VALID_DISPLAY_TECH.has(rawDisplay.tech as DisplayTech)
+      ? (rawDisplay.tech as DisplayTech)
+      : fallback.display.tech;
+  const displayTheme =
+    typeof rawDisplay.theme === "string" &&
+    VALID_THEMES.has(rawDisplay.theme as DeviceDesign["display"]["theme"])
+      ? (rawDisplay.theme as DeviceDesign["display"]["theme"])
+      : fallback.display.theme;
+
+  const resArr = Array.isArray(rawDisplay.resolution) ? rawDisplay.resolution : null;
+  const resolution: [number, number] =
+    resArr && typeof resArr[0] === "number" && typeof resArr[1] === "number"
+      ? [
+          Math.round(clamp(resArr[0], 64, 480, fallback.display.resolution[0])),
+          Math.round(clamp(resArr[1], 32, 320, fallback.display.resolution[1])),
+        ]
+      : fallback.display.resolution;
+
+  const rawControls =
+    raw.controls && typeof raw.controls === "object"
+      ? (raw.controls as Record<string, unknown>)
+      : {};
+  const rawKeyCount = rawControls.keyCount;
+  const keyCount: 0 | 1 | 3 | 4 =
+    rawKeyCount === 0 || rawKeyCount === 1 || rawKeyCount === 3 || rawKeyCount === 4
+      ? rawKeyCount
+      : keysId
+      ? 3
+      : 0;
+  const keyLabels = Array.isArray(rawControls.keyLabels)
+    ? rawControls.keyLabels
+        .filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+        .map((l) => l.trim().toUpperCase().slice(0, 8))
+        .slice(0, keyCount)
+    : fallback.controls.keyLabels.slice(0, keyCount);
+
+  const sparkVibe = Math.round(
+    clamp(raw.sparkVibe, 1, 5, fallback.sparkVibe)
+  ) as SparkVibeLevel;
+
+  const printFilament =
+    typeof raw.printFilament === "string" &&
+    VALID_FILAMENTS.has(raw.printFilament as DeviceDesign["printFilament"])
+      ? (raw.printFilament as DeviceDesign["printFilament"])
+      : fallback.printFilament;
+
+  const honestLimits = Array.isArray(raw.honestLimits)
+    ? raw.honestLimits
+        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        .map((item) => item.trim())
+        .slice(0, 4)
+    : fallback.honestLimits;
+
+  let sanitized: DeviceDesign = {
+    id: name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || fallback.id,
+    code,
+    name,
+    categoryLabel:
+      typeof raw.categoryLabel === "string" && raw.categoryLabel.trim().length > 0
+        ? raw.categoryLabel.trim().toUpperCase().slice(0, 28)
+        : fallback.categoryLabel,
+    tagline:
+      typeof raw.tagline === "string" && raw.tagline.trim().length > 0
+        ? raw.tagline.trim().slice(0, 160)
+        : fallback.tagline,
+    prompt,
+    form,
+    finish,
+    dimensions: { width, depth, height, radius, wall },
+    sparkVibe,
+    buildMode: raw.buildMode === "custom-pcb" ? "custom-pcb" : "breakouts",
+    display: {
+      enabled: typeof rawDisplay.enabled === "boolean" ? rawDisplay.enabled : true,
+      tech: displayTech,
+      theme: displayTheme,
+      resolution,
+      headline:
+        typeof rawDisplay.headline === "string" && rawDisplay.headline.trim().length > 0
+          ? rawDisplay.headline.trim().toUpperCase().slice(0, 20)
+          : fallback.display.headline,
+      subline:
+        typeof rawDisplay.subline === "string" && rawDisplay.subline.trim().length > 0
+          ? rawDisplay.subline.trim().toUpperCase().slice(0, 24)
+          : fallback.display.subline,
+      accentHex:
+        typeof rawDisplay.accentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(rawDisplay.accentHex)
+          ? rawDisplay.accentHex
+          : fallback.display.accentHex,
+    },
+    controls: {
+      hasEncoder:
+        typeof rawControls.hasEncoder === "boolean"
+          ? rawControls.hasEncoder
+          : Boolean(encoderId) || computeId === "m5stack-dial",
+      encoderKnurled:
+        typeof rawControls.encoderKnurled === "boolean" ? rawControls.encoderKnurled : true,
+      keyCount,
+      keyLabels,
+      accentKeyIndex: Math.min(
+        Math.max(0, keyCount - 1),
+        Math.round(clamp(rawControls.accentKeyIndex, 0, 3, Math.max(0, keyCount - 1)))
+      ),
+    },
+    modules: {
+      computeId,
+      displayId,
+      encoderId,
+      keysId,
+      sensorIds,
+      audioId,
+      batteryId,
+      useMagnets,
+    },
+    silkscreenTop: `${code} // ${name.toUpperCase()}`,
+    firmwareStack:
+      typeof raw.firmwareStack === "string" && raw.firmwareStack.trim().length > 0
+        ? raw.firmwareStack.trim().slice(0, 64)
+        : fallback.firmwareStack,
+    firmwareSnippet:
+      typeof raw.firmwareSnippet === "string" && raw.firmwareSnippet.trim().length > 20
+        ? raw.firmwareSnippet.trim()
+        : "",
+    printFilament,
+    printHoursEst: Math.round(clamp(raw.printHoursEst, 1.0, 12.0, fallback.printHoursEst) * 10) / 10,
+    printGramsEst: Math.round(clamp(raw.printGramsEst, 20, 260, fallback.printGramsEst)),
+    honestLimits: honestLimits.length > 0 ? honestLimits : fallback.honestLimits,
+    kidSafe: Boolean(dials?.kidSafe),
+    synthesizedBy: provider,
+  };
+
+  if (dials?.kidSafe) {
+    sanitized = applyKidSafeMode(sanitized, true);
+  }
+  if (!sanitized.firmwareSnippet) {
+    sanitized.firmwareSnippet = generateFirmwareForDesign(sanitized);
+  }
+
+  return sanitized;
+}
+
+async function callUpstreamLlm(
+  provider: ResolvedProvider,
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<string> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18000);
+
+  try {
+    if (provider === "openai") {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          temperature: 0.5,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      return data.choices?.[0]?.message?.content ?? "";
+    }
+
+    if (provider === "anthropic") {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: "claude-3-5-haiku-latest",
+          max_tokens: 1400,
+          system: systemPrompt,
+          messages: [{ role: "user", content: userPrompt }],
+        }),
+      });
+      if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        content?: Array<{ type?: string; text?: string }>;
+      };
+      return data.content?.find((c) => c.type === "text")?.text ?? "";
+    }
+
+    // Gemini
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.5,
+          responseMimeType: "application/json",
+        },
+      }),
+    });
+    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    return data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function POST(request: Request) {
+  let body: SynthesizeRequestBody = {};
+  try {
+    body = (await request.json()) as SynthesizeRequestBody;
+  } catch {
+    body = {};
+  }
+
+  const prompt = (body.prompt ?? "").trim();
+  const baseDesign = body.currentDesign ?? DEFAULT_DESIGN;
+  const localFallback = synthesizeLocalDesign(
+    prompt || baseDesign.prompt,
+    baseDesign,
+    body.dials
+  );
+
+  const auth = resolveProviderAndKey(body.provider, body.apiKey);
+  if (!auth) {
+    return NextResponse.json({
+      design: localFallback,
+      mode: "local",
+      note: "Synthesized locally with Detent's verified hardware catalog (add an API key in Settings for cloud LLM synthesis).",
+    });
+  }
+
+  try {
+    const dialContext = body.dials
+      ? `\nUser Vibe Dials: place=${body.dials.place}, feel=${body.dials.feel}, depth=${body.dials.depth}, radio=${body.dials.radio}, kidSafe=${body.dials.kidSafe}.`
+      : "";
+    const userPrompt = `Design request: ${prompt || baseDesign.prompt}${dialContext}\nCurrent reference device: ${baseDesign.name} (${baseDesign.form}, ${baseDesign.finish}).`;
+
+    const rawText = await callUpstreamLlm(
+      auth.provider,
+      auth.apiKey,
+      buildSystemPrompt(),
+      userPrompt
+    );
+    const parsed = extractJsonObject(rawText);
+    if (!parsed) {
+      throw new Error("Malformed JSON returned by upstream model");
+    }
+
+    const design = sanitizeLlmDesign(
+      parsed,
+      localFallback,
+      prompt || baseDesign.prompt,
+      auth.provider,
+      body.dials
+    );
+
+    return NextResponse.json({
+      design,
+      mode: auth.provider,
+      note: `Synthesized via ${auth.provider} and validated against Detent's component catalog.`,
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "Upstream provider unavailable";
+    return NextResponse.json({
+      design: localFallback,
+      mode: "local",
+      note: `Cloud synthesis fell back to local hardware engine (${reason}).`,
+    });
+  }
+}

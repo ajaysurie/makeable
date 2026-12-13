@@ -1,0 +1,881 @@
+import type {
+  DeviceDesign,
+  DeviceSimulationState,
+  DisplayTech,
+} from "@/types/hardware";
+
+interface Palette {
+  bg: string;
+  surface: string;
+  fg: string;
+  muted: string;
+  dim: string;
+  accent: string;
+  accentSoft: string;
+  secondary: string;
+  isLight: boolean;
+}
+
+function getPalette(tech: DisplayTech, accentOverride?: string): Palette {
+  if (tech === "eink") {
+    return {
+      bg: "#D8DCD0",
+      surface: "#CDD2C4",
+      fg: "#232924",
+      muted: "#575F58",
+      dim: "#959C90",
+      accent: "#232924",
+      accentSoft: "rgba(35, 41, 36, 0.14)",
+      secondary: "#4A524B",
+      isLight: true,
+    };
+  }
+  if (tech === "oled") {
+    return {
+      bg: "#0D120F",
+      surface: "#151D18",
+      fg: "#D9F2DC",
+      muted: "#7CA083",
+      dim: "#35493A",
+      accent: accentOverride ?? "#FA511B",
+      accentSoft: "rgba(250, 81, 27, 0.22)",
+      secondary: "#F5B841",
+      isLight: false,
+    };
+  }
+  return {
+    bg: "#111418",
+    surface: "#1A1F26",
+    fg: "#F3F2EC",
+    muted: "#8C959E",
+    dim: "#38414C",
+    accent: accentOverride ?? "#FA511B",
+    accentSoft: "rgba(250, 81, 27, 0.22)",
+    secondary: "#52C78E",
+    isLight: false,
+  };
+}
+
+function formatClock(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function drawPaperOrPixelOverlay(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  tech: DisplayTech,
+): void {
+  if (tech === "eink") {
+    // Subtle deterministic paper grain dots
+    ctx.fillStyle = "rgba(35, 41, 36, 0.035)";
+    for (let y = 4; y < h; y += 7) {
+      for (let x = (y * 13) % 11; x < w; x += 13) {
+        ctx.fillRect(x, y, 1.5, 1.5);
+      }
+    }
+    // Fine inner recessed bezel shadow
+    ctx.strokeStyle = "rgba(35, 41, 36, 0.16)";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+  } else if (tech === "oled") {
+    // Subtle OLED sub-pixel scanlines
+    ctx.fillStyle = "rgba(0, 0, 0, 0.16)";
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillRect(0, y, w, 1);
+    }
+  } else {
+    // Crisp IPS subtle glass sheen
+    const grad = ctx.createLinearGradient(0, 0, w * 0.7, h * 0.6);
+    grad.addColorStop(0, "rgba(255, 255, 255, 0.045)");
+    grad.addColorStop(0.5, "rgba(255, 255, 255, 0.0)");
+    grad.addColorStop(1, "rgba(0, 0, 0, 0.08)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
+function drawSidequest(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.06);
+
+  // Header
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.065)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("SIDE QUEST", pad, pad);
+
+  // Running live pulse dot + status
+  const blink = sim.isRunning ? 0.55 + 0.45 * Math.sin(timeSec * 5.2) : 0.4;
+  ctx.fillStyle = sim.isRunning ? p.accent : p.dim;
+  ctx.globalAlpha = blink;
+  ctx.beginPath();
+  ctx.arc(w - pad - 6, pad + h * 0.032, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Quest badge dots
+  const totalQuests = 4;
+  const completed = sim.completedCount % (totalQuests + 1);
+  for (let i = 0; i < totalQuests; i++) {
+    const cx = w - pad - 34 - (totalQuests - 1 - i) * 18;
+    const cy = pad + h * 0.032;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    if (i < completed) {
+      ctx.fillStyle = p.fg;
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = p.muted;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  // Hero countdown numerals
+  const baseSec = Math.max(60, sim.timerMinutes * 60);
+  const elapsed = sim.isRunning ? Math.floor(timeSec) % baseSec : 0;
+  const remaining = Math.max(0, baseSec - elapsed);
+  const timeText = formatClock(remaining);
+
+  ctx.save();
+  if (!p.isLight) {
+    ctx.shadowColor = "rgba(217, 242, 220, 0.52)";
+    ctx.shadowBlur = 5.5;
+  }
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.28)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(timeText, w * 0.5, h * 0.36);
+  ctx.restore();
+
+  // Pixel-art mountain trail silhouette across lower half
+  const groundY = Math.round(h * 0.77);
+  const px = Math.max(4, Math.round(w / 72));
+  const peaks = [
+    { x: 0.14, h: 0.15 },
+    { x: 0.36, h: 0.22 },
+    { x: 0.62, h: 0.18 },
+    { x: 0.84, h: 0.24 },
+  ];
+
+  // Pixelated mountain ridge
+  ctx.fillStyle = p.surface;
+  for (let gx = 0; gx < w; gx += px) {
+    const nx = gx / w;
+    let elev = 0.03;
+    for (const pk of peaks) {
+      const dist = Math.abs(nx - pk.x);
+      const slope = Math.max(0, pk.h - dist * 0.95);
+      if (slope > elev) elev = slope;
+    }
+    const colH = Math.round((elev * h) / px) * px;
+    ctx.fillRect(gx, groundY - colH, px, colH);
+  }
+
+  // Pixel dashed trail & summit flags planted as quests complete
+  ctx.fillStyle = p.muted;
+  for (let gx = pad; gx < w - pad; gx += px * 3) {
+    ctx.fillRect(gx, groundY - px, px * 1.5, px * 0.7);
+  }
+
+  peaks.forEach((pk, idx) => {
+    const fx = Math.round(pk.x * w);
+    const fy = Math.round(groundY - pk.h * h);
+    const isPlanted = idx < completed || (idx === completed && sim.isRunning);
+    if (isPlanted) {
+      // Flag pole
+      ctx.fillStyle = p.fg;
+      ctx.fillRect(fx, fy - 24, 3, 24);
+      // Fluttering pixel pennant
+      const flutter = Math.round(Math.sin(timeSec * 6 + idx) * 2);
+      ctx.fillStyle = idx < completed ? p.accent : p.fg;
+      ctx.fillRect(fx + 3, fy - 24, 10, 5);
+      ctx.fillRect(fx + 11, fy - 22 + flutter, 7, 4);
+    }
+  });
+
+  // Bottom softkey bar
+  const barY = Math.round(h * 0.83);
+  ctx.strokeStyle = p.dim;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pad, barY - 6);
+  ctx.lineTo(w - pad, barY - 6);
+  ctx.stroke();
+
+  const keys = ["START", "SKIP", "DONE"];
+  const colW = (w - pad * 2) / 3;
+  ctx.font = `600 ${Math.round(h * 0.062)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  keys.forEach((label, idx) => {
+    const kx = pad + colW * idx + colW * 0.5;
+    const isHot = sim.activeKeyIndex === idx || (idx === 0 && sim.isRunning);
+    if (isHot) {
+      ctx.fillStyle = p.accentSoft;
+      ctx.beginPath();
+      ctx.roundRect(pad + colW * idx + 4, barY, colW - 8, h - barY - 8, 6);
+      ctx.fill();
+    }
+    ctx.fillStyle = isHot ? p.accent : p.muted;
+    ctx.textAlign = "center";
+    ctx.fillText(label, kx, barY + (h - barY - 8) * 0.5);
+  });
+  ctx.textAlign = "left";
+}
+
+function drawLodestone(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const cx = w * 0.5;
+  const cy = h * 0.48;
+  const radius = Math.min(w, h) * 0.36;
+  const brass = p.isLight ? "#5B4A2A" : "#DFB664";
+  const brassDim = p.isLight ? "rgba(91,74,42,0.28)" : "rgba(223,182,100,0.26)";
+
+  // Heading driven by encoder steps + organic magnetic wander
+  const headingDeg =
+    (((sim.encoderSteps * 15 + 310 + Math.sin(timeSec * 0.9) * 2.5) % 360) + 360) % 360;
+  const headingRad = ((headingDeg - 90) * Math.PI) / 180;
+  const cardinals = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  const cardinal = cardinals[Math.round(headingDeg / 45) % 8];
+
+  // Outer engraved compass rings
+  ctx.strokeStyle = brassDim;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.78, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 36 fine degree ticks
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2;
+    const isMajor = i % 9 === 0;
+    const r0 = radius * (isMajor ? 0.84 : 0.91);
+    const r1 = radius * 0.99;
+    ctx.strokeStyle = isMajor ? brass : brassDim;
+    ctx.lineWidth = isMajor ? 2.5 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  // 8 waypoint rune dots around the ring
+  const waypointIndex = ((sim.completedCount + Math.abs(sim.encoderSteps)) % 8) + 1;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    const rx = cx + Math.cos(a) * (radius * 1.12);
+    const ry = cy + Math.sin(a) * (radius * 1.12);
+    ctx.beginPath();
+    ctx.arc(rx, ry, i < waypointIndex ? 5 : 3.5, 0, Math.PI * 2);
+    if (i < waypointIndex) {
+      ctx.fillStyle = i === waypointIndex - 1 ? p.accent : brass;
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = brassDim;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  // Rotating brass & vermilion compass needle
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(headingRad);
+
+  // North tip (vermilion / accent)
+  ctx.fillStyle = p.accent;
+  ctx.beginPath();
+  ctx.moveTo(radius * 0.72, 0);
+  ctx.lineTo(0, -10);
+  ctx.lineTo(0, 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // South counterweight (brass)
+  ctx.fillStyle = brass;
+  ctx.beginPath();
+  ctx.moveTo(-radius * 0.56, 0);
+  ctx.lineTo(0, -8);
+  ctx.lineTo(0, 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Center pivot jewel
+  ctx.fillStyle = p.bg;
+  ctx.beginPath();
+  ctx.arc(0, 0, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = brass;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // Center & bottom telemetry readouts
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.082)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(
+    `${waypointIndex} / 8 · ${Math.round(headingDeg)}° ${cardinal}`,
+    cx,
+    h * 0.055,
+  );
+
+  const paces = Math.max(5, 40 + sim.encoderSteps * 5);
+  ctx.fillStyle = brass;
+  ctx.font = `600 ${Math.round(h * 0.068)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(`${paces} PACES`, cx, h * 0.87);
+  ctx.textAlign = "left";
+}
+
+function drawPlinth(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.075);
+
+  // Quiet header strip
+  ctx.fillStyle = p.muted;
+  ctx.font = `500 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText(sim.isRunning ? "FOCUS · ACTIVE" : "FOCUS · STANDBY", pad, pad);
+  ctx.textAlign = "right";
+  ctx.fillText("E-INK 4-GRAY", w - pad, pad);
+  ctx.textAlign = "left";
+
+  // Hairline rule
+  ctx.strokeStyle = p.dim;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pad, pad + h * 0.095);
+  ctx.lineTo(w - pad, pad + h * 0.095);
+  ctx.stroke();
+
+  // Giant ultra-calm tabular numerals
+  const totalSec = Math.max(60, sim.timerMinutes * 60);
+  const elapsed = sim.isRunning ? Math.floor(timeSec) % totalSec : 0;
+  const rem = Math.max(0, totalSec - elapsed);
+
+  ctx.fillStyle = p.fg;
+  ctx.font = `600 ${Math.round(h * 0.34)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(formatClock(rem), pad - 2, h * 0.48);
+
+  // Hairline progress bar
+  const barY = Math.round(h * 0.72);
+  const barW = w - pad * 2;
+  const progress = sim.isRunning
+    ? 1 - rem / totalSec
+    : Math.min(1, Math.max(0.08, (sim.timerMinutes % 60) / 60));
+
+  ctx.fillStyle = p.dim;
+  ctx.fillRect(pad, barY, barW, 3);
+  ctx.fillStyle = p.fg;
+  ctx.fillRect(pad, barY - 1, Math.round(barW * progress), 5);
+
+  // Next calendar line
+  ctx.fillStyle = p.secondary;
+  ctx.font = `600 ${Math.round(h * 0.064)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText("NEXT · DESIGN REVIEW 2:00 PM", pad, h - pad);
+}
+
+function drawChordling(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.06);
+  const chords = ["Am7", "Cmaj9", "Fmaj7", "Dm9", "G13", "Em7", "Bbmaj7", "Asus2"];
+  const chordIdx = ((sim.encoderSteps % chords.length) + chords.length) % chords.length;
+  const chord = chords[chordIdx];
+  const bpm = Math.max(72, Math.min(168, 118 + sim.timerMinutes - 24));
+
+  // Top telemetry bar
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.06)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("CHORDLING · FM", pad, pad);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = p.accent;
+  ctx.fillText(`${bpm} BPM`, w - pad, pad);
+  ctx.textAlign = "left";
+
+  // Hero chord symbol
+  ctx.save();
+  if (!p.isLight) {
+    ctx.shadowColor = p.fg;
+    ctx.shadowBlur = 10;
+  }
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.25)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(chord, pad, h * 0.34);
+  ctx.restore();
+
+  // Live animated synth waveform trace on right of chord
+  const waveX = Math.round(w * 0.56);
+  const waveW = w - pad - waveX;
+  const waveMidY = h * 0.34;
+  ctx.strokeStyle = p.fg;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40;
+    const env = Math.sin(t * Math.PI);
+    const freq = 3 + (chordIdx % 4);
+    const speed = sim.isRunning ? timeSec * 8.5 : timeSec * 2.0;
+    const amp =
+      (Math.sin(t * Math.PI * 2 * freq + speed) * 0.65 +
+        Math.sin(t * Math.PI * 4 * freq - speed * 1.4) * 0.35) *
+      env *
+      (h * 0.12);
+    const x = waveX + t * waveW;
+    const y = waveMidY + amp;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // 16-step drum / chord sequencer strip
+  const seqY = Math.round(h * 0.62);
+  const seqH = Math.round(h * 0.22);
+  const gap = 4;
+  const cellW = (w - pad * 2 - gap * 15) / 16;
+  const activeStep = sim.isRunning
+    ? Math.floor((timeSec * (bpm / 60) * 4) % 16)
+    : ((sim.encoderSteps % 16) + 16) % 16;
+  const pattern = [1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0];
+
+  for (let s = 0; s < 16; s++) {
+    const sx = pad + s * (cellW + gap);
+    const isPlayhead = s === activeStep;
+    const isHit = pattern[(s + chordIdx) % 16] === 1;
+
+    ctx.fillStyle = isPlayhead ? p.accent : isHit ? p.fg : p.surface;
+    ctx.beginPath();
+    ctx.roundRect(sx, seqY, cellW, seqH, 3);
+    ctx.fill();
+
+    // Beat divider tick every 4 steps
+    if (s % 4 === 0) {
+      ctx.fillStyle = p.muted;
+      ctx.fillRect(sx, seqY - 8, 2, 5);
+    }
+  }
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `500 ${Math.round(h * 0.055)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText(
+    sim.isRunning ? "PLAYING · 16-STEP ARP" : "TURN KNOB TO VOICING",
+    pad,
+    h - pad * 0.7,
+  );
+}
+
+function drawDaybreak(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+): void {
+  const pad = Math.round(w * 0.065);
+
+  // Header + crisp battery glyph
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("DAYBREAK · SF", pad, pad);
+
+  // Battery icon top-right
+  const bx = w - pad - 34;
+  const by = pad + 2;
+  ctx.strokeStyle = p.fg;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx, by, 28, 14);
+  ctx.fillStyle = p.fg;
+  ctx.fillRect(bx + 28, by + 4, 4, 6);
+  ctx.fillRect(bx + 3, by + 3, 19, 8);
+
+  // Giant temperature readout
+  const temp = 54 + (sim.encoderSteps % 6);
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.28)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${temp}°`, pad, h * 0.33);
+
+  // Hi / Lo & Jacket callout
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.062)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(`H:${temp + 5}°  L:${temp - 8}°`, w * 0.44, h * 0.27);
+  ctx.fillStyle = p.fg;
+  ctx.fillText("JACKET: YES · RAIN 3 PM", w * 0.44, h * 0.39);
+
+  // 12-hour rain probability bar strip
+  const chartY = Math.round(h * 0.54);
+  const chartH = Math.round(h * 0.19);
+  const rain = [0.08, 0.1, 0.12, 0.18, 0.35, 0.62, 0.88, 0.78, 0.5, 0.25, 0.14, 0.1];
+  const barGap = 5;
+  const barW = (w - pad * 2 - barGap * 11) / 12;
+
+  rain.forEach((v, idx) => {
+    const x = pad + idx * (barW + barGap);
+    const bh = Math.max(4, Math.round(v * chartH));
+    ctx.fillStyle = v > 0.55 ? p.fg : p.dim;
+    ctx.fillRect(x, chartY + chartH - bh, barW, bh);
+  });
+
+  // Next 3 train departures
+  ctx.strokeStyle = p.dim;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pad, h * 0.79);
+  ctx.lineTo(w - pad, h * 0.79);
+  ctx.stroke();
+
+  const shift = ((sim.activePage % 3) + 3) % 3;
+  const trains = [
+    ["08:14", "08:29", "08:44"],
+    ["08:19", "08:34", "08:49"],
+    ["08:22", "08:37", "08:52"],
+  ][shift];
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText("N-JUDAH", pad, h - pad * 0.75);
+
+  ctx.fillStyle = p.fg;
+  ctx.textAlign = "right";
+  ctx.fillText(trains.join("  "), w - pad, h - pad * 0.75);
+  ctx.textAlign = "left";
+}
+
+function drawBloom(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.065);
+  const stages = [
+    { name: "BLOOM", target: "60g", secs: 45 },
+    { name: "POUR", target: "180g", secs: 105 },
+    { name: "DRAW", target: "250g", secs: 165 },
+  ];
+  const stageIdx =
+    ((sim.activePage + Math.max(0, sim.encoderSteps)) % stages.length + stages.length) %
+    stages.length;
+  const stage = stages[stageIdx];
+
+  const elapsed = sim.isRunning ? Math.floor(timeSec) % 180 : stage.secs;
+  const mins = Math.floor(elapsed / 60);
+  const secs = elapsed % 60;
+  const timerStr = `${mins}:${String(secs).padStart(2, "0")}`;
+
+  // Stage label & target weight
+  ctx.fillStyle = p.accent;
+  ctx.font = `700 ${Math.round(h * 0.075)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText(`${stage.name} · ${stage.target}`, pad, pad);
+
+  // Subtle animated pour drop indicator
+  const dropPhase = (timeSec * 1.8) % 1;
+  ctx.fillStyle = p.accent;
+  ctx.beginPath();
+  ctx.arc(w - pad - 10, pad + 6 + dropPhase * 16, 4 * (1 - dropPhase * 0.35), 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hero stage timer
+  ctx.save();
+  if (!p.isLight) {
+    ctx.shadowColor = p.fg;
+    ctx.shadowBlur = 12;
+  }
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.31)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(timerStr, pad, h * 0.44);
+  ctx.restore();
+
+  // 3-segment pour progress bar (BLOOM / POUR / DRAW)
+  const segY = Math.round(h * 0.68);
+  const segH = 12;
+  const gap = 8;
+  const segW = (w - pad * 2 - gap * 2) / 3;
+
+  stages.forEach((st, idx) => {
+    const sx = pad + idx * (segW + gap);
+    ctx.fillStyle = p.surface;
+    ctx.beginPath();
+    ctx.roundRect(sx, segY, segW, segH, 4);
+    ctx.fill();
+
+    if (idx < stageIdx) {
+      ctx.fillStyle = p.fg;
+      ctx.beginPath();
+      ctx.roundRect(sx, segY, segW, segH, 4);
+      ctx.fill();
+    } else if (idx === stageIdx) {
+      const fillRatio = sim.isRunning ? 0.25 + 0.75 * ((timeSec % 12) / 12) : 0.68;
+      ctx.fillStyle = p.accent;
+      ctx.beginPath();
+      ctx.roundRect(sx, segY, Math.round(segW * fillRatio), segH, 4);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = idx === stageIdx ? p.fg : p.muted;
+    ctx.font = `600 ${Math.round(h * 0.05)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "top";
+    ctx.fillText(st.name, sx, segY + segH + 6);
+  });
+
+  // Recipe footer
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText("V60 · 15g : 250g", pad, h - pad * 0.6);
+}
+
+function drawWhyfinder(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.06);
+  const pages = ["AIR", "SKY", "FAR"] as const;
+  const pageIdx =
+    (((sim.activePage + Math.abs(sim.encoderSteps)) % 3) + 3) % 3;
+
+  // Top mode pills
+  const pillW = Math.round((w - pad * 2 - 16) / 3);
+  const pillH = Math.round(h * 0.115);
+  ctx.font = `700 ${Math.round(h * 0.062)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+
+  pages.forEach((label, idx) => {
+    const px = pad + idx * (pillW + 8);
+    const active = idx === pageIdx;
+    ctx.fillStyle = active ? p.accent : p.surface;
+    ctx.beginPath();
+    ctx.roundRect(px, pad, pillW, pillH, 6);
+    ctx.fill();
+
+    ctx.fillStyle = active ? "#FFFFFF" : p.muted;
+    ctx.fillText(label, px + pillW * 0.5, pad + pillH * 0.5);
+  });
+  ctx.textAlign = "left";
+
+  if (pageIdx === 0) {
+    // AIR: BME680 temp / humidity / VOC
+    const temp = (21.4 + Math.sin(timeSec * 0.6) * 0.1).toFixed(1);
+    ctx.fillStyle = p.fg;
+    ctx.font = `700 ${Math.round(h * 0.18)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${temp}°C`, pad, h * 0.42);
+
+    ctx.fillStyle = p.secondary;
+    ctx.font = `600 ${Math.round(h * 0.092)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillText("48% RH · 86kΩ", pad, h * 0.58);
+  } else if (pageIdx === 1) {
+    // SKY: Pressure & altitude
+    const hpa = 1009 + (sim.encoderSteps % 3);
+    ctx.fillStyle = p.fg;
+    ctx.font = `700 ${Math.round(h * 0.175)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${hpa} hPa`, pad, h * 0.42);
+
+    ctx.fillStyle = p.secondary;
+    ctx.font = `600 ${Math.round(h * 0.092)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillText("312m · STEADY", pad, h * 0.58);
+  } else {
+    // FAR: Time-of-Flight laser ruler
+    const distMm = Math.max(
+      45,
+      Math.min(1800, 742 + Math.round(Math.sin(timeSec * 1.9) * 14) + sim.encoderSteps * 10),
+    );
+    ctx.fillStyle = p.fg;
+    ctx.font = `700 ${Math.round(h * 0.19)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${distMm} mm`, pad, h * 0.41);
+
+    // Animated ToF ruler bar
+    const barY = Math.round(h * 0.54);
+    const barW = w - pad * 2;
+    ctx.fillStyle = p.surface;
+    ctx.beginPath();
+    ctx.roundRect(pad, barY, barW, 14, 4);
+    ctx.fill();
+    ctx.fillStyle = p.accent;
+    ctx.beginPath();
+    ctx.roundRect(pad, barY, Math.round(barW * Math.min(1, distMm / 1200)), 14, 4);
+    ctx.fill();
+  }
+
+  // "WHY?" micro-card at bottom
+  const cardY = Math.round(h * 0.71);
+  const cardH = h - cardY - pad;
+  ctx.fillStyle = p.surface;
+  ctx.beginPath();
+  ctx.roundRect(pad, cardY, w - pad * 2, cardH, 8);
+  ctx.fill();
+
+  ctx.fillStyle = p.accent;
+  ctx.font = `700 ${Math.round(h * 0.056)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText("WHY?", pad + 12, cardY + cardH * 0.5);
+
+  const facts = [
+    "WARM AIR HOLDS MORE WATER",
+    "PRESSURE DROPS 1 hPa / 8.3m",
+    "IR LIGHT BOUNCES IN 5 ns",
+  ];
+  ctx.fillStyle = p.fg;
+  ctx.font = `500 ${Math.round(h * 0.054)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(facts[pageIdx], pad + 72, cardY + cardH * 0.5);
+}
+
+function drawCustom(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  design: DeviceDesign,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.065);
+
+  // Code header & live status dot
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.06)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText(design.code.toUpperCase(), pad, pad);
+
+  const pulse = sim.isRunning ? 0.5 + 0.5 * Math.sin(timeSec * 4.5) : 1;
+  ctx.fillStyle = sim.isRunning ? p.accent : p.secondary;
+  ctx.globalAlpha = pulse;
+  ctx.beginPath();
+  ctx.arc(w - pad - 6, pad + h * 0.03, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Custom headline
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.145)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  const headline = (design.display.headline || design.name).slice(0, 14);
+  ctx.fillText(headline, pad, h * 0.34);
+
+  // Interactive gauge driven by encoderSteps & timerMinutes
+  const level = (((sim.encoderSteps * 6 + sim.timerMinutes * 2) % 100) + 100) % 100;
+  const barY = Math.round(h * 0.53);
+  const barW = w - pad * 2;
+  ctx.fillStyle = p.surface;
+  ctx.beginPath();
+  ctx.roundRect(pad, barY, barW, 18, 5);
+  ctx.fill();
+
+  ctx.fillStyle = p.accent;
+  ctx.beginPath();
+  ctx.roundRect(pad, barY, Math.max(12, Math.round((barW * level) / 100)), 18, 5);
+  ctx.fill();
+
+  // Numeric readout & subline
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.09)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText(`${String(level).padStart(2, "0")}% · ${formatClock(sim.timerMinutes * 60)}`, pad, barY + 28);
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `500 ${Math.round(h * 0.056)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  const sub = (design.display.subline || design.tagline).slice(0, 32);
+  ctx.fillText(sub, pad, h - pad * 0.7);
+}
+
+/**
+ * Renders the live interactive screen onto a 2D canvas used as a Three.js CanvasTexture.
+ */
+export function drawDeviceDisplay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  design: DeviceDesign,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const palette = getPalette(design.display.tech, design.display.accentHex);
+
+  ctx.save();
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  switch (design.display.theme) {
+    case "sidequest":
+      drawSidequest(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "lodestone":
+      drawLodestone(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "plinth":
+      drawPlinth(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "chordling":
+      drawChordling(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "daybreak":
+      drawDaybreak(ctx, width, height, palette, sim);
+      break;
+    case "bloom":
+      drawBloom(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "whyfinder":
+      drawWhyfinder(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "custom":
+    default:
+      drawCustom(ctx, width, height, palette, design, sim, timeSec);
+      break;
+  }
+
+  drawPaperOrPixelOverlay(ctx, width, height, design.display.tech);
+  ctx.restore();
+}

@@ -1,0 +1,927 @@
+"use client";
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import dynamic from "next/dynamic";
+import {
+  Camera,
+  Cpu,
+  Eye,
+  EyeOff,
+  Layers,
+  Maximize2,
+  RotateCcw,
+  Ruler,
+  Undo2,
+  Redo2,
+  Sparkles,
+} from "lucide-react";
+import type {
+  ByokSettings,
+  CameraPresetId,
+  CatalogComponent,
+  DeviceDesign,
+  DeviceSimulationState,
+  RenderStudioSettings,
+  SparkVibeLevel,
+  StudioSheetTab,
+  VibeDialState,
+} from "@/types/hardware";
+import { DEFAULT_DESIGN, STARTER_PRESETS } from "@/data/presets";
+import { analyzeBom } from "@/lib/hardware/bomEngine";
+import {
+  applySparkVibeLevel,
+  DEFAULT_VIBE_DIALS,
+  synthesizeLocalDesign,
+} from "@/lib/hardware/vibeEngine";
+import type {
+  StudioStageHandle,
+  StudioStageProps,
+} from "@/components/studio/StudioStage";
+import type { DimensionDragKey, MeshPartId } from "@/components/studio/HardwareModel";
+import { SparkBar } from "@/components/workbench/SparkBar";
+import { SparkDeckModal } from "@/components/workbench/SparkDeckModal";
+import { PrecisionDock } from "@/components/workbench/PrecisionDock";
+import { StudioSheet } from "@/components/workbench/StudioSheet";
+
+const StudioStage = dynamic<StudioStageProps>(
+  () => import("@/components/studio/StudioStage").then((m) => m.StudioStage),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="fixed inset-0 flex items-center justify-center bg-[#E8E6E0]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#232421]/15 border-t-[#FA511B]" />
+          <span className="engraved-label">INITIALIZING STUDIO STAGE</span>
+        </div>
+      </div>
+    ),
+  },
+);
+
+const CAMERA_PRESETS: Array<{
+  id: CameraPresetId;
+  keyNum: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "hero", keyNum: "1", label: "Hero", icon: Camera },
+  { id: "isometric", keyNum: "2", label: "CAD", icon: Maximize2 },
+  { id: "pcb", keyNum: "3", label: "PCB", icon: Cpu },
+  { id: "assembly", keyNum: "4", label: "Explode", icon: Layers },
+  { id: "scale", keyNum: "5", label: "Scale", icon: Ruler },
+];
+
+const INITIAL_SIM: DeviceSimulationState = {
+  encoderSteps: 0,
+  timerMinutes: 25,
+  isRunning: true,
+  completedCount: 2,
+  activePage: 0,
+  activeKeyIndex: null,
+  lastInteractionLabel: null,
+};
+
+function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
+  switch (design.display.theme) {
+    case "sidequest":
+      return {
+        ...INITIAL_SIM,
+        timerMinutes: 25,
+        isRunning: true,
+        completedCount: 2,
+      };
+    case "plinth":
+      return {
+        ...INITIAL_SIM,
+        timerMinutes: 24,
+        isRunning: true,
+      };
+    case "bloom":
+      return {
+        ...INITIAL_SIM,
+        timerMinutes: 3,
+        isRunning: true,
+      };
+    default:
+      return {
+        ...INITIAL_SIM,
+        timerMinutes: 15,
+        isRunning: true,
+      };
+  }
+}
+
+export default function DetentStudioPage() {
+  const [design, setDesign] = useState<DeviceDesign>(DEFAULT_DESIGN);
+  const [historyPast, setHistoryPast] = useState<DeviceDesign[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<DeviceDesign[]>([]);
+
+  const [prompt, setPrompt] = useState<string>("");
+  const [isSynthesizing, setIsSynthesizing] = useState(false);
+  const [synthBadge, setSynthBadge] = useState<string | undefined>(undefined);
+  const [sparkDeckOpen, setSparkDeckOpen] = useState(false);
+  const [dials, setDials] = useState<VibeDialState>(DEFAULT_VIBE_DIALS);
+
+  const [explode, setExplode] = useState<number>(0);
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetId>("hero");
+  const [activeDimensionDrag, setActiveDimensionDrag] =
+    useState<DimensionDragKey>(null);
+
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<StudioSheetTab>("parts");
+  const [dockCompactManual, setDockCompactManual] = useState<boolean | null>(
+    null,
+  );
+  const [cleanView, setCleanView] = useState(false);
+
+  const [ownedIds, setOwnedIds] = useState<string[]>([]);
+  const [hoveredPart, setHoveredPart] = useState<MeshPartId | null>(null);
+  const [selectedPart, setSelectedPart] = useState<MeshPartId | null>(null);
+
+  const [sim, setSim] = useState<DeviceSimulationState>(INITIAL_SIM);
+  const [interactionToast, setInteractionToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [renderSettings, setRenderSettings] = useState<RenderStudioSettings>({
+    treatment: "catalog",
+    aspect: "4:5",
+    includeSpecFrame: true,
+  });
+  const [lastSnapshotUrl, setLastSnapshotUrl] = useState<string | null>(null);
+  const [byok, setByok] = useState<ByokSettings>({
+    provider: "auto",
+    apiKey: "",
+  });
+
+  const stageRef = useRef<StudioStageHandle | null>(null);
+
+  // Load optional local BYOK preferences once
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("detent_byok_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<ByokSettings>;
+        if (parsed.provider && typeof parsed.apiKey === "string") {
+          setByok({
+            provider: parsed.provider,
+            apiKey: parsed.apiKey,
+          });
+        }
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const handleChangeByok = useCallback((next: ByokSettings) => {
+    setByok(next);
+    try {
+      window.localStorage.setItem("detent_byok_v1", JSON.stringify(next));
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const showInteraction = useCallback((label: string) => {
+    setInteractionToast(label);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setInteractionToast(null);
+    }, 1800);
+  }, []);
+
+  const commitDesign = useCallback(
+    (next: DeviceDesign, resetSim = false) => {
+      setDesign((prev) => {
+        setHistoryPast((past) => [...past.slice(-24), prev]);
+        setHistoryFuture([]);
+        return next;
+      });
+      if (resetSim) {
+        setSim(defaultSimForDesign(next));
+      }
+    },
+    [],
+  );
+
+  const handleChangeDesign = useCallback(
+    (updater: (prev: DeviceDesign) => DeviceDesign) => {
+      setDesign((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        setHistoryPast((past) => [...past.slice(-24), prev]);
+        setHistoryFuture([]);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleUndo = useCallback(() => {
+    setHistoryPast((past) => {
+      if (past.length === 0) return past;
+      const previous = past[past.length - 1];
+      setDesign((current) => {
+        setHistoryFuture((future) => [current, ...future.slice(0, 24)]);
+        return previous;
+      });
+      showInteraction("UNDO");
+      return past.slice(0, -1);
+    });
+  }, [showInteraction]);
+
+  const handleRedo = useCallback(() => {
+    setHistoryFuture((future) => {
+      if (future.length === 0) return future;
+      const next = future[0];
+      setDesign((current) => {
+        setHistoryPast((past) => [...past.slice(-24), current]);
+        return next;
+      });
+      showInteraction("REDO");
+      return future.slice(1);
+    });
+  }, [showInteraction]);
+
+  // Derived BOM analysis
+  const ownedSet = useMemo(() => new Set(ownedIds), [ownedIds]);
+  const analysis = useMemo(
+    () => analyzeBom(design, ownedSet),
+    [design, ownedSet],
+  );
+
+  // Build hover labels for 3D scene from active BOM
+  const partLabels = useMemo(() => {
+    const map: Partial<Record<MeshPartId, { name: string; priceUsd?: number }>> =
+      {};
+    for (const line of analysis.lines) {
+      const pid = line.component.meshPartId;
+      if (!map[pid]) {
+        map[pid] = {
+          name: line.component.shortName,
+          priceUsd: line.component.priceUsd,
+        };
+      }
+    }
+    return map;
+  }, [analysis.lines]);
+
+  // Print bed mode active whenever 3D Print tab is open
+  const printBedMode = sheetOpen && activeTab === "print";
+
+  // Left dock auto-compacts when Studio Sheet opens unless user manually overrides
+  const dockCompact =
+    dockCompactManual !== null ? dockCompactManual : sheetOpen;
+
+  // Handle tab transitions with smart camera choreography
+  const handleSelectTab = useCallback((tab: StudioSheetTab) => {
+    setActiveTab(tab);
+    setDockCompactManual(null);
+    if (tab === "wiring") {
+      setCameraPreset("pcb");
+    } else if (tab === "print") {
+      setExplode(0);
+    } else if (tab === "parts") {
+      setCameraPreset((prev) => (prev === "pcb" ? "hero" : prev));
+    }
+  }, []);
+
+  const handleOpenChange = useCallback((open: boolean) => {
+    setSheetOpen(open);
+    if (!open) {
+      setDockCompactManual(null);
+      setCameraPreset((prev) => (prev === "pcb" ? "hero" : prev));
+    }
+  }, []);
+
+  // Handle selecting a starter / Spark Deck design
+  const handleSelectDesign = useCallback(
+    (next: DeviceDesign) => {
+      commitDesign(next, true);
+      setExplode(0);
+      setCameraPreset("hero");
+      setSelectedPart(null);
+      setSynthBadge(
+        next.synthesizedBy && next.synthesizedBy !== "preset"
+          ? next.synthesizedBy.toUpperCase()
+          : undefined,
+      );
+      showInteraction(`LOADED · ${next.name.toUpperCase()}`);
+    },
+    [commitDesign, showInteraction],
+  );
+
+  // Synthesize via /api/synthesize (LLM if key available, else rich local engine)
+  const handleSynthesize = useCallback(
+    async (rawPrompt: string) => {
+      const cleaned = rawPrompt.trim();
+      if (!cleaned) {
+        setSparkDeckOpen(true);
+        return;
+      }
+      setIsSynthesizing(true);
+      try {
+        const res = await fetch("/api/synthesize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: cleaned,
+            currentDesign: design,
+            dials,
+            provider: byok.provider,
+            apiKey: byok.apiKey || undefined,
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as {
+          design: DeviceDesign;
+          mode?: string;
+        };
+        commitDesign(data.design, true);
+        setPrompt("");
+        setExplode(0);
+        setCameraPreset("hero");
+        setSynthBadge(
+          data.mode && data.mode !== "local"
+            ? data.mode.toUpperCase()
+            : "LOCAL SYNTH",
+        );
+        showInteraction(`BUILT · ${data.design.name.toUpperCase()}`);
+      } catch {
+        const fallback = synthesizeLocalDesign(cleaned, design, dials);
+        commitDesign(fallback, true);
+        setPrompt("");
+        setSynthBadge("LOCAL SYNTH");
+        showInteraction(`BUILT · ${fallback.name.toUpperCase()}`);
+      } finally {
+        setIsSynthesizing(false);
+      }
+    },
+    [byok.apiKey, byok.provider, commitDesign, design, dials, showInteraction],
+  );
+
+  // Spark Bar 5-detent Vibe Dial
+  const handleSparkVibeChange = useCallback(
+    (level: SparkVibeLevel) => {
+      handleChangeDesign((prev) => applySparkVibeLevel(prev, level));
+      const labels: Record<SparkVibeLevel, string> = {
+        1: "01 ESSENTIAL",
+        2: "02 PLAYFUL",
+        3: "03 FIELD",
+        4: "04 STUDIO",
+        5: "05 EXPERIMENTAL",
+      };
+      showInteraction(`VIBE · ${labels[level]}`);
+    },
+    [handleChangeDesign, showInteraction],
+  );
+
+  // Shuffle to next curated blueprint
+  const handleShuffle = useCallback(() => {
+    const idx = STARTER_PRESETS.findIndex((p) => p.id === design.id);
+    const next = STARTER_PRESETS[(idx + 1) % STARTER_PRESETS.length];
+    handleSelectDesign(next);
+  }, [design.id, handleSelectDesign]);
+
+  // Direct on-device 3D encoder interaction!
+  const handleTurnEncoder = useCallback(
+    (deltaSteps: number) => {
+      if (deltaSteps === 0) return;
+      setSim((prev) => {
+        const nextSteps = prev.encoderSteps + deltaSteps;
+        const nextMinutes = Math.max(
+          1,
+          Math.min(60, prev.timerMinutes + deltaSteps),
+        );
+        const nextPage =
+          (((prev.activePage + deltaSteps) % 3) + 3) % 3;
+        return {
+          ...prev,
+          encoderSteps: nextSteps,
+          timerMinutes: nextMinutes,
+          activePage: nextPage,
+          lastInteractionLabel:
+            design.display.theme === "lodestone"
+              ? `BEARING · ${(((310 + nextSteps * 15) % 360) + 360) % 360}°`
+              : design.display.theme === "whyfinder"
+                ? `MODE · ${["AIR", "SKY", "FAR"][nextPage]}`
+                : design.display.theme === "chordling"
+                  ? `CHORD · ${["Am7", "Cmaj9", "Fmaj7", "Dm9", "G13"][((nextSteps % 5) + 5) % 5]}`
+                  : `DIAL · ${nextMinutes} MIN`,
+        };
+      });
+    },
+    [design.display.theme],
+  );
+
+  // Direct on-device 3D keycap click!
+  const handlePressKey = useCallback(
+    (keyIndex: number) => {
+      setSim((prev) => {
+        const label = design.controls.keyLabels[keyIndex] ?? `KEY ${keyIndex + 1}`;
+        let isRunning = prev.isRunning;
+        let completedCount = prev.completedCount;
+        let activePage = prev.activePage;
+
+        if (keyIndex === 0) {
+          isRunning = !prev.isRunning;
+        } else if (keyIndex === 1) {
+          activePage = (prev.activePage + 1) % 3;
+        } else {
+          completedCount = (prev.completedCount + 1) % 5;
+          isRunning = true;
+        }
+
+        showInteraction(`${label} · TRIGGERED`);
+        return {
+          ...prev,
+          isRunning,
+          completedCount,
+          activePage,
+          activeKeyIndex: keyIndex,
+          lastInteractionLabel: label,
+        };
+      });
+
+      if (keyReleaseTimerRef.current) clearTimeout(keyReleaseTimerRef.current);
+      keyReleaseTimerRef.current = setTimeout(() => {
+        setSim((prev) => ({ ...prev, activeKeyIndex: null }));
+      }, 210);
+    },
+    [design.controls.keyLabels, showInteraction],
+  );
+
+  // Bidirectional 3D <-> BOM selection
+  const handleSelectPartFrom3D = useCallback((part: MeshPartId | null) => {
+    setSelectedPart(part);
+    if (part) {
+      setActiveTab("parts");
+      setSheetOpen(true);
+    }
+  }, []);
+
+  const handleSelectPartFromBom = useCallback(
+    (meshPartId: string | null) => {
+      const cast = meshPartId as MeshPartId | null;
+      setSelectedPart(cast);
+      if (
+        cast &&
+        (cast === "mcu" || cast === "battery" || cast === "sensor" || cast === "audio") &&
+        explode < 0.35
+      ) {
+        setExplode(0.62);
+        setCameraPreset("assembly");
+      }
+    },
+    [explode],
+  );
+
+  const handleToggleOwned = useCallback((componentId: string) => {
+    setOwnedIds((prev) =>
+      prev.includes(componentId)
+        ? prev.filter((id) => id !== componentId)
+        : [...prev, componentId],
+    );
+  }, []);
+
+  // Studio render treatment syncing
+  const handleChangeRenderSettings = useCallback(
+    (next: RenderStudioSettings) => {
+      setRenderSettings(next);
+      if (next.treatment === "desk") {
+        setCameraPreset("scale");
+        setExplode(0);
+      } else if (next.treatment === "assembly") {
+        setCameraPreset("assembly");
+        setExplode(0.88);
+      } else if (next.treatment === "translucent") {
+        handleChangeDesign((prev) => ({ ...prev, finish: "polycarbonate" }));
+        setCameraPreset("hero");
+        setExplode(0);
+      } else if (next.treatment === "catalog") {
+        setCameraPreset("hero");
+        setExplode(0);
+      }
+    },
+    [handleChangeDesign],
+  );
+
+  const handleCaptureSnapshot = useCallback(async () => {
+    const url = await stageRef.current?.captureSnapshot(renderSettings, design);
+    if (url) {
+      setLastSnapshotUrl(url);
+      showInteraction("2× STUDIO PNG CAPTURED");
+    }
+    return url ?? null;
+  }, [design, renderSettings, showInteraction]);
+
+  // Camera preset button handler
+  const handleSelectCameraPreset = useCallback(
+    (preset: CameraPresetId) => {
+      setCameraPreset(preset);
+      if (preset === "assembly" && explode < 0.4) {
+        setExplode(0.85);
+      } else if (preset === "hero" && explode > 0.7 && activeTab !== "parts") {
+        setExplode(0);
+      }
+    },
+    [activeTab, explode],
+  );
+
+  // Keyboard shortcuts (1-5 camera, E explode, Space photo mode, Esc close, Cmd/Ctrl+Z undo)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        if (!isInput) {
+          e.preventDefault();
+          if (e.shiftKey) handleRedo();
+          else handleUndo();
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (sparkDeckOpen) setSparkDeckOpen(false);
+        else if (sheetOpen) handleOpenChange(false);
+        else if (cleanView) setCleanView(false);
+        return;
+      }
+
+      if (isInput) return;
+
+      if (e.key === " ") {
+        e.preventDefault();
+        setCleanView((prev) => !prev);
+      } else if (e.key.toLowerCase() === "e") {
+        setExplode((prev) => {
+          const next = prev > 0.2 ? 0 : 0.88;
+          if (next > 0.5) setCameraPreset("assembly");
+          else setCameraPreset("hero");
+          return next;
+        });
+      } else if (e.key === "1") {
+        handleSelectCameraPreset("hero");
+      } else if (e.key === "2") {
+        handleSelectCameraPreset("isometric");
+      } else if (e.key === "3") {
+        handleSelectCameraPreset("pcb");
+      } else if (e.key === "4") {
+        handleSelectCameraPreset("assembly");
+      } else if (e.key === "5") {
+        handleSelectCameraPreset("scale");
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    cleanView,
+    handleOpenChange,
+    handleRedo,
+    handleSelectCameraPreset,
+    handleUndo,
+    sheetOpen,
+    sparkDeckOpen,
+  ]);
+
+  const activeToast = interactionToast ?? sim.lastInteractionLabel;
+
+  return (
+    <main className="relative h-dvh w-screen overflow-hidden select-none">
+      {/* Subtle architectural drafting grid masked away from central hero */}
+      <div
+        aria-hidden
+        className="drafting-grid pointer-events-none fixed inset-0 z-[1]"
+      />
+
+      {/* Full-Viewport Procedural 3D Hardware Stage */}
+      <StudioStage
+        stageRef={stageRef}
+        design={design}
+        sim={sim}
+        explode={explode}
+        cameraPreset={cameraPreset}
+        renderTreatment={renderSettings.treatment}
+        printBedMode={printBedMode}
+        sheetOpen={sheetOpen}
+        hoveredPart={hoveredPart}
+        selectedPart={selectedPart}
+        activeDimensionDrag={activeDimensionDrag}
+        partLabels={partLabels}
+        onHoverPart={setHoveredPart}
+        onSelectPart={handleSelectPartFrom3D}
+        onTurnEncoder={handleTurnEncoder}
+        onPressKey={handlePressKey}
+      />
+
+      {/* Top-Left Brand Mark */}
+      <header
+        className={`fixed left-6 top-6 z-20 flex items-center gap-2.5 transition-opacity duration-200 ${
+          cleanView ? "pointer-events-none opacity-0" : "opacity-100"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setSparkDeckOpen(true)}
+          className="group flex items-center gap-2.5 rounded-full py-1 pr-3 pl-1.5 transition hover:bg-[#F6F5F0]/80"
+          title="Detent — Open Spark Deck"
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[#232421]/15 bg-[#F6F5F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_rgba(35,36,33,0.08)]">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <circle
+                cx="8"
+                cy="8"
+                r="6"
+                stroke="#232421"
+                strokeWidth="1.4"
+              />
+              <line
+                x1="8"
+                y1="2.2"
+                x2="8"
+                y2="6"
+                stroke="#FA511B"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <circle cx="8" cy="8" r="1.4" fill="#232421" />
+            </svg>
+          </span>
+          <span className="flex flex-col items-start">
+            <span className="font-display text-[15px] font-semibold tracking-[-0.04em] text-[#232421] leading-none">
+              DETENT
+            </span>
+            <span className="engraved-label mt-0.5 text-[8.5px]">
+              VIBE HARDWARE STUDIO
+            </span>
+          </span>
+        </button>
+      </header>
+
+      {/* Top Centered Floating Ceramic Spark Bar */}
+      <div
+        className={`fixed left-1/2 top-5 z-30 w-[min(680px,calc(100vw-320px))] -translate-x-1/2 transition-all duration-200 max-lg:w-[min(540px,calc(100vw-210px))] max-md:left-4 max-md:right-4 max-md:top-16 max-md:w-auto max-md:translate-x-0 ${
+          cleanView
+            ? "pointer-events-none -translate-y-4 opacity-0"
+            : "translate-y-0 opacity-100"
+        }`}
+      >
+        <SparkBar
+          prompt={prompt}
+          onPromptChange={setPrompt}
+          onSynthesize={handleSynthesize}
+          isSynthesizing={isSynthesizing}
+          sparkVibe={design.sparkVibe}
+          onSparkVibeChange={handleSparkVibeChange}
+          onOpenSparkDeck={() => setSparkDeckOpen((o) => !o)}
+          onShuffle={handleShuffle}
+          sparkDeckOpen={sparkDeckOpen}
+          synthBadge={synthBadge}
+        />
+      </div>
+
+      {/* Top-Right Utility Controls (Undo, Redo, Reset Camera, Clean Photo Mode) */}
+      <div className="fixed right-6 top-6 z-20 flex items-center gap-1.5">
+        {!cleanView && (
+          <>
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={historyPast.length === 0}
+              title="Undo (⌘Z)"
+              className="tactile-key flex h-9 w-9 items-center justify-center rounded-xl text-[#232421] disabled:opacity-35"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={historyFuture.length === 0}
+              title="Redo (⌘⇧Z)"
+              className="tactile-key flex h-9 w-9 items-center justify-center rounded-xl text-[#232421] disabled:opacity-35"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCameraPreset("hero");
+                stageRef.current?.resetCamera();
+              }}
+              title="Reset Studio Camera"
+              className="tactile-key flex h-9 w-9 items-center justify-center rounded-xl text-[#232421]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={() => setCleanView((v) => !v)}
+          title="Toggle Clean Studio Shot (Space)"
+          className={`flex h-9 items-center gap-1.5 rounded-xl px-3 text-[11px] font-medium transition ${
+            cleanView
+              ? "tactile-key-signal"
+              : "tactile-key text-[#232421]"
+          }`}
+        >
+          {cleanView ? (
+            <>
+              <Eye className="h-3.5 w-3.5" />
+              <span className="font-mono text-[10px] uppercase tracking-[0.06em]">
+                Show UI
+              </span>
+            </>
+          ) : (
+            <EyeOff className="h-3.5 w-3.5" />
+          )}
+        </button>
+      </div>
+
+      {/* Left Floating Ceramic Precision Dock */}
+      <aside
+        className={`fixed left-6 top-[96px] z-20 max-h-[calc(100dvh-120px)] transition-all duration-250 max-md:hidden ${
+          cleanView
+            ? "pointer-events-none -translate-x-4 opacity-0"
+            : "translate-x-0 opacity-100"
+        }`}
+      >
+        <PrecisionDock
+          design={design}
+          onChangeDesign={handleChangeDesign}
+          explode={explode}
+          onExplodeChange={setExplode}
+          compact={dockCompact}
+          onToggleCompact={() => setDockCompactManual((prev) => !(prev ?? dockCompact))}
+          onActiveDimensionDrag={setActiveDimensionDrag}
+        />
+      </aside>
+
+      {/* Editorial Product Caption (Lower-Left Free Space — switches to clean technical pill in Print Bed Mode) */}
+      {printBedMode ? (
+        <div
+          className={`pointer-events-none fixed bottom-[86px] z-10 transition-all duration-300 max-md:left-4 ${
+            dockCompact ? "left-[100px]" : "left-[276px]"
+          }`}
+        >
+          <div className="instrument inline-flex items-center gap-2.5 rounded-full px-3.5 py-2">
+            <span className="h-2 w-2 rounded-full bg-[#347252]" />
+            <span className="mono-num text-[11px] font-semibold tracking-[0.06em] text-[#232421]">
+              PRINT PLATE · 256×256 MM PEI
+            </span>
+            <span className="text-[#232421]/25">·</span>
+            <span className="mono-num text-[10.5px] text-[#62635D]">
+              {design.code} · {design.printFilament} · {design.dimensions.wall}mm wall
+            </span>
+          </div>
+        </div>
+      ) : (
+        <section
+          className={`pointer-events-none fixed bottom-[86px] z-10 transition-all duration-300 max-md:bottom-[86px] max-md:left-4 ${
+            dockCompact ? "left-[100px]" : "left-[276px]"
+          } ${cleanView ? "opacity-90" : "opacity-100"}`}
+        >
+          <div className="flex items-center gap-2">
+            <span className="mono-num text-[11px] font-medium tracking-[0.08em] text-[#62635D]">
+              {design.code}
+            </span>
+            <span className="text-[#232421]/25">/</span>
+            <span className="engraved-label">{design.categoryLabel}</span>
+            {design.buildMode === "custom-pcb" && (
+              <span className="rounded-full bg-[#FA511B]/12 px-2 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.06em] text-[#AA3108]">
+                Custom PCB
+              </span>
+            )}
+          </div>
+          <h1 className="font-display mt-0.5 text-[34px] font-semibold leading-[1.05] tracking-[-0.055em] text-[#232421] max-md:text-[26px]">
+            {design.name}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-[#62635D]">
+            <span className="mono-num">
+              {design.dimensions.width} × {design.dimensions.depth} ×{" "}
+              {design.dimensions.height} MM
+            </span>
+            <span className="text-[#232421]/25">·</span>
+            <span className="mono-num font-medium text-[#347252]">
+              EST. ${Math.round(analysis.activeTotalUsd)} BOM
+            </span>
+            <span className="text-[#232421]/25">·</span>
+            <span>{analysis.readinessLabel}</span>
+          </div>
+
+          {/* Subtle interactive hardware cue */}
+          {!cleanView && (
+            <div className="mt-2.5 flex items-center gap-2">
+              {activeToast ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FA511B]/25 bg-[#F6F5F0]/90 px-2.5 py-1 font-mono text-[10px] font-medium tracking-[0.06em] text-[#AA3108] shadow-xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#FA511B]" />
+                  {activeToast}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#232421]/10 bg-[#F6F5F0]/70 px-2.5 py-1 text-[11px] text-[#62635D]">
+                  <Sparkles className="h-3 w-3 text-[#FA511B]" />
+                  Drag the 3D dial or click a key on the device
+                </span>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Bottom Camera Preset Strip */}
+      <nav
+        aria-label="Camera presets"
+        className={`fixed bottom-[22px] z-20 transition-all duration-250 max-md:hidden ${
+          sheetOpen
+            ? "left-[calc(50%-180px)] -translate-x-1/2"
+            : "left-[276px]"
+        } ${
+          cleanView
+            ? "pointer-events-none translate-y-4 opacity-0"
+            : "translate-y-0 opacity-100"
+        }`}
+      >
+        <div className="instrument flex items-center gap-1 rounded-2xl p-1.5">
+          {CAMERA_PRESETS.map((preset) => {
+            const Icon = preset.icon;
+            const active = !printBedMode && cameraPreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  if (printBedMode) handleOpenChange(false);
+                  handleSelectCameraPreset(preset.id);
+                }}
+                title={`${preset.label} camera (${preset.keyNum})`}
+                className={`flex h-9 items-center gap-1.5 rounded-xl px-3 text-[11.5px] font-medium transition ${
+                  active
+                    ? "bg-[#232421] text-[#FCFBF8] shadow-xs"
+                    : "text-[#62635D] hover:bg-[#E7E5DF]/70 hover:text-[#232421]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{preset.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Bottom-Right Studio Sheet Rail & Expanded 396px Sheet */}
+      <div
+        className={`transition-opacity duration-200 ${
+          cleanView ? "pointer-events-none opacity-0" : "opacity-100"
+        }`}
+      >
+        <StudioSheet
+          design={design}
+          analysis={analysis}
+          activeTab={activeTab}
+          isOpen={sheetOpen}
+          onSelectTab={handleSelectTab}
+          onOpenChange={handleOpenChange}
+          onChangeDesign={handleChangeDesign}
+          ownedIds={ownedIds}
+          onToggleOwned={handleToggleOwned}
+          hoveredPartId={hoveredPart}
+          selectedPartId={selectedPart}
+          onHoverPart={(id) => setHoveredPart(id as MeshPartId | null)}
+          onSelectPart={handleSelectPartFromBom}
+          renderSettings={renderSettings}
+          onChangeRenderSettings={handleChangeRenderSettings}
+          onCaptureSnapshot={handleCaptureSnapshot}
+          lastSnapshotUrl={lastSnapshotUrl}
+          byok={byok}
+          onChangeByok={handleChangeByok}
+        />
+      </div>
+
+      {/* Spark Deck Ideation Modal (Starter Blueprints, 4 Vibe Dials, Breed, Brainstorm Paste) */}
+      <SparkDeckModal
+        open={sparkDeckOpen}
+        onClose={() => setSparkDeckOpen(false)}
+        activeDesignId={design.id}
+        dials={dials}
+        onDialsChange={setDials}
+        onSelectDesign={handleSelectDesign}
+      />
+    </main>
+  );
+}
