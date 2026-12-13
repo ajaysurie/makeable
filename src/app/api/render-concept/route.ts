@@ -4,6 +4,8 @@ import type {
   DeviceDesign,
   RenderStudioSettings,
 } from "@/types/hardware";
+import { isLocalhostRequest } from "@/lib/llm/localSubCli";
+import { checkServerAiRateLimit } from "@/lib/llm/rateLimit";
 
 interface RenderConceptBody {
   design?: DeviceDesign;
@@ -35,15 +37,16 @@ const TREATMENT_SCENE: Record<RenderStudioSettings["treatment"], string> = {
 function resolveOpenAiKey(
   provider: ByokSettings["provider"] | undefined,
   apiKey: string | undefined
-): string | null {
+): { key: string; isServerFunded: boolean } | null {
   const cleanKey = apiKey?.trim() ?? "";
   if (provider && provider !== "auto" && provider !== "openai") {
     return null;
   }
   if (cleanKey && !cleanKey.startsWith("sk-ant-") && !cleanKey.startsWith("AIza")) {
-    return cleanKey;
+    return { key: cleanKey, isServerFunded: false };
   }
-  return process.env.OPENAI_API_KEY?.trim() || null;
+  const envKey = process.env.OPENAI_API_KEY?.trim();
+  return envKey ? { key: envKey, isServerFunded: true } : null;
 }
 
 function mapSize(aspect: RenderStudioSettings["aspect"]): "1024x1024" | "1024x1536" | "1536x1024" {
@@ -57,7 +60,15 @@ function buildRenderPrompt(
   treatment: RenderStudioSettings["treatment"]
 ): string {
   const formText =
-    design.form === "dial"
+    design.form === "lantern"
+      ? "tall fluted translucent opal light lantern resting on a turned pedestal with a knurled satin-brass collar"
+      : design.form === "gauge"
+      ? "upright circular analog needle dial instrument with a satin-brass bezel, archival cream printed scale, and beveled vermilion pointer"
+      : design.form === "wand"
+      ? "ergonomic handheld optical baton wand with a chamfered oblique twin-lens nose and recessed vermilion thumb trigger"
+      : design.form === "tray"
+      ? "ultra-low circular concave ceramic landing dish with a recessed center infrared eye and glowing inner rim halo"
+      : design.form === "dial"
       ? "compact circular desktop rotary dial instrument"
       : design.form === "desk"
       ? "angled sculptural desktop wedge monolith"
@@ -65,12 +76,13 @@ function buildRenderPrompt(
       ? "ultra-slim square wall-mounted magnetic tile"
       : "pocket-sized rectangular field handheld instrument";
 
-  const displayText =
-    design.display.tech === "eink"
-      ? `glare-free matte grayscale e-paper screen displaying "${design.display.headline}"`
-      : design.display.tech === "ips"
-      ? `crisp recessed color IPS screen displaying "${design.display.headline}"`
-      : `razor-sharp monochrome high-contrast OLED screen displaying "${design.display.headline}"`;
+  const displayText = !design.display.enabled
+    ? "a completely screenless architectural silhouette communicating through physical light, motion, or sound"
+    : design.display.tech === "eink"
+    ? `glare-free matte grayscale e-paper screen displaying "${design.display.headline}"`
+    : design.display.tech === "ips"
+    ? `crisp recessed color IPS screen displaying "${design.display.headline}"`
+    : `razor-sharp monochrome high-contrast OLED screen displaying "${design.display.headline}"`;
 
   const controlsParts: string[] = [];
   if (design.controls.hasEncoder) {
@@ -104,8 +116,8 @@ export async function POST(request: Request) {
     body = {};
   }
 
-  const openAiKey = resolveOpenAiKey(body.provider, body.apiKey);
-  if (!openAiKey) {
+  const auth = resolveOpenAiKey(body.provider, body.apiKey);
+  if (!auth) {
     return NextResponse.json({
       available: false,
       isConceptArt: true,
@@ -113,6 +125,23 @@ export async function POST(request: Request) {
         "No image API key configured — use high-res 2x WebGL Studio Capture directly.",
     });
   }
+
+  const rl = await checkServerAiRateLimit(request, {
+    isServerFunded: auth.isServerFunded,
+    isLocalhost: isLocalhostRequest(request),
+    scope: "ai",
+  });
+  if (!rl.allowed) {
+    return NextResponse.json({
+      available: false,
+      isConceptArt: true,
+      rateLimited: true,
+      message:
+        "Daily free AI render limit reached — use high-res 2x WebGL Studio Capture or add your own OpenAI key in Studio.",
+    });
+  }
+
+  const openAiKey = auth.key;
 
   if (!body.design) {
     return NextResponse.json(

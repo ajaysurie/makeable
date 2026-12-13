@@ -18,10 +18,9 @@ import type {
   SparkVibeLevel,
   VibeDialState,
 } from "@/types/hardware";
-import {
-  callLocalSubCli,
-  isLocalhostRequest,
-} from "@/lib/llm/localSubCli";
+import { isLocalhostRequest } from "@/lib/llm/localSubCli";
+import { callFrontierJsonLlm } from "@/lib/llm/frontierClient";
+import { checkServerAiRateLimit } from "@/lib/llm/rateLimit";
 
 interface SynthesizeRequestBody {
   prompt?: string;
@@ -89,17 +88,26 @@ function resolveProviderAndKey(
   ollamaUrl?: string,
   ollamaModel?: string,
   allowLocalCli = false
-): { provider: ResolvedProvider; apiKey: string; baseUrl?: string; model?: string } | null {
+): {
+  provider: ResolvedProvider;
+  apiKey: string;
+  isServerFunded: boolean;
+  baseUrl?: string;
+  model?: string;
+} | null {
   const cleanKey = suppliedKey?.trim() ?? "";
 
   if (requestedProvider === "claude-cli" || requestedProvider === "codex-cli") {
-    return allowLocalCli ? { provider: requestedProvider, apiKey: "local-cli" } : null;
+    return allowLocalCli
+      ? { provider: requestedProvider, apiKey: "local-cli", isServerFunded: false }
+      : null;
   }
 
   if (requestedProvider === "ollama") {
     return {
       provider: "ollama",
       apiKey: cleanKey || "ollama",
+      isServerFunded: false,
       baseUrl: (ollamaUrl?.trim() || process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
       model: ollamaModel?.trim() || process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
     };
@@ -113,38 +121,56 @@ function resolveProviderAndKey(
         ? process.env.ANTHROPIC_API_KEY
         : process.env.GEMINI_API_KEY;
     const key = cleanKey || envKey?.trim() || "";
-    return key ? { provider: requestedProvider, apiKey: key } : null;
+    return key
+      ? { provider: requestedProvider, apiKey: key, isServerFunded: !cleanKey }
+      : null;
   }
 
   if (cleanKey) {
     if (cleanKey.startsWith("sk-ant-")) {
-      return { provider: "anthropic", apiKey: cleanKey };
+      return { provider: "anthropic", apiKey: cleanKey, isServerFunded: false };
     }
     if (cleanKey.startsWith("AIza")) {
-      return { provider: "gemini", apiKey: cleanKey };
+      return { provider: "gemini", apiKey: cleanKey, isServerFunded: false };
     }
-    return { provider: "openai", apiKey: cleanKey };
+    return { provider: "openai", apiKey: cleanKey, isServerFunded: false };
   }
 
   if (process.env.OPENAI_API_KEY?.trim()) {
-    return { provider: "openai", apiKey: process.env.OPENAI_API_KEY.trim() };
+    return {
+      provider: "openai",
+      apiKey: process.env.OPENAI_API_KEY.trim(),
+      isServerFunded: true,
+    };
   }
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
-    return { provider: "anthropic", apiKey: process.env.ANTHROPIC_API_KEY.trim() };
+    return {
+      provider: "anthropic",
+      apiKey: process.env.ANTHROPIC_API_KEY.trim(),
+      isServerFunded: true,
+    };
   }
   if (process.env.GEMINI_API_KEY?.trim()) {
-    return { provider: "gemini", apiKey: process.env.GEMINI_API_KEY.trim() };
+    return {
+      provider: "gemini",
+      apiKey: process.env.GEMINI_API_KEY.trim(),
+      isServerFunded: true,
+    };
   }
   if (process.env.OLLAMA_BASE_URL?.trim() || process.env.OLLAMA_MODEL?.trim()) {
     return {
       provider: "ollama",
       apiKey: "ollama",
+      isServerFunded: false,
       baseUrl: (process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
       model: process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
     };
   }
-  if (allowLocalCli && process.env.DETENT_USE_LOCAL_SUB === "1") {
-    return { provider: "claude-cli", apiKey: "local-cli" };
+  if (
+    allowLocalCli &&
+    (process.env.MAKEABLE_USE_LOCAL_SUB === "1" || process.env.DETENT_USE_LOCAL_SUB === "1")
+  ) {
+    return { provider: "claude-cli", apiKey: "local-cli", isServerFunded: false };
   }
 
   return null;
@@ -740,96 +766,13 @@ async function callUpstreamLlm(
   systemPrompt: string,
   userPrompt: string,
   options?: { baseUrl?: string; model?: string }
-): Promise<string> {
-  if (provider === "claude-cli" || provider === "codex-cli") {
-    return callLocalSubCli(provider, systemPrompt, userPrompt);
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), provider === "ollama" ? 45000 : 18000);
-
-  try {
-    if (provider === "openai" || provider === "ollama") {
-      const baseUrl =
-        provider === "ollama"
-          ? (options?.baseUrl || "http://127.0.0.1:11434/v1").replace(/\/$/, "")
-          : (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "");
-      const model =
-        provider === "ollama"
-          ? options?.model || "qwen2.5:1.5b"
-          : process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
-
-      const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          temperature: 0.55,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`${provider} HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      return data.choices?.[0]?.message?.content ?? "";
-    }
-
-    if (provider === "anthropic") {
-      const baseUrl = (process.env.ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com").replace(/\/$/, "");
-      const res = await fetch(`${baseUrl}/v1/messages`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: process.env.ANTHROPIC_MODEL?.trim() || "claude-3-5-haiku-latest",
-          max_tokens: 1500,
-          system: systemPrompt,
-          messages: [{ role: "user", content: userPrompt }],
-        }),
-      });
-      if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        content?: Array<{ type?: string; text?: string }>;
-      };
-      return data.content?.find((c) => c.type === "text")?.text ?? "";
-    }
-
-    const gemBase = (process.env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com").replace(/\/$/, "");
-    const url = `${gemBase}/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.55,
-          responseMimeType: "application/json",
-        },
-      }),
-    });
-    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    return data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-  } finally {
-    clearTimeout(timeout);
-  }
+) {
+  return callFrontierJsonLlm(provider, apiKey, systemPrompt, userPrompt, {
+    baseUrl: options?.baseUrl,
+    model: options?.model,
+    temperature: 0.55,
+    maxTokens: 2200,
+  });
 }
 
 export async function POST(request: Request) {
@@ -848,19 +791,49 @@ export async function POST(request: Request) {
     body.dials
   );
 
+  const localReq = isLocalhostRequest(request);
   const auth = resolveProviderAndKey(
     body.provider,
     body.apiKey,
     body.ollamaUrl,
     body.ollamaModel,
-    isLocalhostRequest(request)
+    localReq
   );
   if (!auth) {
     return NextResponse.json({
       design: localFallback,
       mode: "local",
-      note: "Synthesized locally with Makeable's verified hardware catalog (add an API key or run local Ollama for live LLM synthesis).",
+      note: "Synthesized locally with Makeable's verified hardware catalog (add an API key in Studio for live frontier AI synthesis).",
     });
+  }
+
+  const rl = await checkServerAiRateLimit(request, {
+    isServerFunded: auth.isServerFunded,
+    isLocalhost: localReq,
+    scope: "ai",
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      {
+        design: localFallback,
+        mode: "local",
+        rateLimited: true,
+        remaining: 0,
+        limit: rl.limit,
+        resetAt: rl.resetAtIso,
+        note:
+          rl.reason === "global-limit"
+            ? "Today's shared frontier AI quota is full — fell back to local synthesis. Paste your own API key in Studio for unlimited runs."
+            : `Daily free frontier AI limit (${rl.limit}/day) reached — fell back to local synthesis. Paste your own API key in Studio for unlimited runs.`,
+      },
+      {
+        headers: {
+          "X-RateLimit-Limit": String(rl.limit),
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": rl.resetAtIso,
+        },
+      }
+    );
   }
 
   try {
@@ -869,7 +842,7 @@ export async function POST(request: Request) {
       : "";
     const userPrompt = `Design request: ${prompt || baseDesign.prompt}${dialContext}\nCurrent reference device: ${baseDesign.name} (${baseDesign.form}, ${baseDesign.finish}).`;
 
-    const rawText = await callUpstreamLlm(
+    const { text: rawText, modelUsed } = await callUpstreamLlm(
       auth.provider,
       auth.apiKey,
       buildSystemPrompt(),
@@ -889,11 +862,23 @@ export async function POST(request: Request) {
       body.dials
     );
 
-    return NextResponse.json({
-      design,
-      mode: auth.provider,
-      note: `Synthesized via ${auth.provider} and validated against Makeable's component catalog.`,
-    });
+    return NextResponse.json(
+      {
+        design,
+        mode: modelUsed,
+        provider: auth.provider,
+        remaining: rl.remaining,
+        limit: rl.limit,
+        note: `Synthesized via ${modelUsed} and validated against Makeable's component catalog.`,
+      },
+      {
+        headers: {
+          "X-RateLimit-Limit": String(rl.limit),
+          "X-RateLimit-Remaining": String(rl.remaining),
+          "X-RateLimit-Reset": rl.resetAtIso,
+        },
+      }
+    );
   } catch (err) {
     const reason = err instanceof Error ? err.message : "Upstream provider unavailable";
     return NextResponse.json({
