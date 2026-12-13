@@ -1,5 +1,13 @@
 import * as THREE from "three";
 import type { DeviceDesign } from "@/types/hardware";
+import {
+  buildNonBoxShellGeometry,
+  getGaugeMetrics,
+  getLanternMetrics,
+  getTrayMetrics,
+  getWandMetrics,
+  isNonBoxForm,
+} from "@/lib/cad/nonBoxGeometry";
 
 /** 1 world unit in the 3D scene equals 100 millimeters */
 export const MM_TO_WORLD = 0.01;
@@ -410,11 +418,237 @@ function computeDefaultApertures(design: DeviceDesign): ShellApertureSpec {
   };
 }
 
+export interface ShellPrintTransform {
+  /** Euler XYZ rotation in scene Y-up space so the shell rests flat on the build plate (Y=0) */
+  sceneRotation: [number, number, number];
+  /** Preferred build plate packing axis ("x" side-by-side, "z" parallel rows) */
+  packAxis: "x" | "z";
+  /** Concise human label for Print Bed Mode PEI callouts */
+  plateLabel: string;
+}
+
+/**
+ * Single authoritative print-bed orientation table shared by Studio Print Bed Mode,
+ * binary STL export, Bambu 3MF packer, and the FDM Physics Linter.
+ */
+export function getShellPrintTransform(
+  design: DeviceDesign,
+  part: "bottom" | "top",
+): ShellPrintTransform {
+  switch (design.form) {
+    case "lantern":
+      return part === "bottom"
+        ? {
+            sceneRotation: [0, 0, 0],
+            packAxis: "x",
+            plateLabel: "PEDESTAL · UPRIGHT",
+          }
+        : {
+            sceneRotation: [0, 0, 0],
+            packAxis: "x",
+            plateLabel: "FLUTED CHIMNEY · STANDING",
+          };
+    case "gauge":
+      return part === "bottom"
+        ? {
+            sceneRotation: [-Math.PI / 2, 0, 0],
+            packAxis: "x",
+            plateLabel: "REAR CASE · FLAT BACK",
+          }
+        : {
+            sceneRotation: [-Math.PI / 2, 0, 0],
+            packAxis: "x",
+            plateLabel: "BEZEL & FACE · BACK DOWN",
+          };
+    case "tray":
+      return part === "bottom"
+        ? {
+            sceneRotation: [0, 0, 0],
+            packAxis: "x",
+            plateLabel: "TRAY BASE · FLAT",
+          }
+        : {
+            sceneRotation: [0, 0, 0],
+            packAxis: "x",
+            plateLabel: "DISH SHELL · UPRIGHT",
+          };
+    case "wand":
+      return part === "bottom"
+        ? {
+            sceneRotation: [Math.PI, 0, 0],
+            packAxis: "z",
+            plateLabel: "LOWER GRIP · SEAM DOWN",
+          }
+        : {
+            sceneRotation: [0, 0, 0],
+            packAxis: "z",
+            plateLabel: "UPPER SPINE · SEAM DOWN",
+          };
+    case "desk":
+      return part === "bottom"
+        ? {
+            sceneRotation: [0, 0, 0],
+            packAxis: "x",
+            plateLabel: "BOTTOM SHELL · M2.5 BOSSES",
+          }
+        : {
+            sceneRotation: [Math.PI - DESK_WEDGE_RAD, 0, 0],
+            packAxis: "x",
+            plateLabel: "TOP SHELL · FACE DOWN",
+          };
+    default:
+      return part === "bottom"
+        ? {
+            sceneRotation: [0, 0, 0],
+            packAxis: "x",
+            plateLabel: "BOTTOM SHELL · M2.5 BOSSES",
+          }
+        : {
+            sceneRotation: [Math.PI, 0, 0],
+            packAxis: "x",
+            plateLabel: "TOP SHELL · FACE DOWN",
+          };
+  }
+}
+
+/**
+ * Clones and rotates a Y-up CAD shell into Y-up build-plate orientation resting at Y=0,
+ * centered on X=0 and Z=0.
+ */
+export function orientShellForScenePlate(
+  rawGeo: THREE.BufferGeometry,
+  design: DeviceDesign,
+  part: "bottom" | "top",
+): THREE.BufferGeometry {
+  const { sceneRotation } = getShellPrintTransform(design, part);
+  const g = rawGeo.clone();
+  const rotMat = new THREE.Matrix4().makeRotationFromEuler(
+    new THREE.Euler(sceneRotation[0], sceneRotation[1], sceneRotation[2], "XYZ"),
+  );
+  g.applyMatrix4(rotMat);
+  g.computeBoundingBox();
+  if (g.boundingBox) {
+    const cx = (g.boundingBox.min.x + g.boundingBox.max.x) * 0.5;
+    const cz = (g.boundingBox.min.z + g.boundingBox.max.z) * 0.5;
+    g.translate(-cx, -g.boundingBox.min.y, -cz);
+  }
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
+ * Clones and rotates a Y-up CAD shell into standard slicer Z-up coordinates resting flat at Z=0,
+ * centered at X=0, Y=0.
+ */
+export function orientShellForSlicerZUp(
+  rawGeo: THREE.BufferGeometry,
+  design: DeviceDesign,
+  part: "bottom" | "top",
+): THREE.BufferGeometry {
+  const { sceneRotation } = getShellPrintTransform(design, part);
+  const g = rawGeo.clone();
+  const rotMat = new THREE.Matrix4().makeRotationFromEuler(
+    new THREE.Euler(sceneRotation[0], sceneRotation[1], sceneRotation[2], "XYZ"),
+  );
+  g.applyMatrix4(rotMat);
+  // Convert scene Y-up -> slicer Z-up
+  g.rotateX(Math.PI / 2);
+  g.computeBoundingBox();
+  if (g.boundingBox) {
+    const cx = (g.boundingBox.min.x + g.boundingBox.max.x) * 0.5;
+    const cy = (g.boundingBox.min.y + g.boundingBox.max.y) * 0.5;
+    g.translate(-cx, -cy, -g.boundingBox.min.z);
+  }
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+export interface PlatePackingLayout {
+  packAxis: "x" | "z";
+  gapMm: number;
+  /** Offset from build plate center in slicer Z-up [x, y] mm */
+  bottomSlicerOffset: [number, number];
+  topSlicerOffset: [number, number];
+  /** Offset from build plate center in scene Y-up [x, z] mm */
+  bottomSceneOffset: [number, number];
+  topSceneOffset: [number, number];
+  footprintX: number;
+  footprintY: number;
+  heightZ: number;
+}
+
+/**
+ * Computes millimeter-exact two-shell build plate packing from real oriented Z-up bounding boxes.
+ * Guarantees Wand halves always pack in parallel Z rows (~148×86mm) so they fit inside 256×256mm.
+ */
+export function computePlatePacking(
+  design: DeviceDesign,
+  bottomZBox: THREE.Box3,
+  topZBox: THREE.Box3,
+  gapMm = 14,
+  bedLimitX = 256,
+): PlatePackingLayout {
+  const bw = bottomZBox.max.x - bottomZBox.min.x;
+  const bd = bottomZBox.max.y - bottomZBox.min.y;
+  const bh = bottomZBox.max.z - bottomZBox.min.z;
+
+  const tw = topZBox.max.x - topZBox.min.x;
+  const td = topZBox.max.y - topZBox.min.y;
+  const th = topZBox.max.z - topZBox.min.z;
+
+  const preferred = getShellPrintTransform(design, "bottom").packAxis;
+  const sideBySideX = bw + tw + gapMm;
+  const parallelRowsY = bd + td + gapMm;
+
+  const packAxis: "x" | "z" =
+    preferred === "z"
+      ? "z"
+      : sideBySideX > bedLimitX - 4 && Math.max(bw, tw) <= bedLimitX - 4 && parallelRowsY <= sideBySideX
+        ? "z"
+        : "x";
+
+  if (packAxis === "z") {
+    const bottomShift = -(td * 0.5 + gapMm * 0.5);
+    const topShift = bd * 0.5 + gapMm * 0.5;
+    return {
+      packAxis: "z",
+      gapMm,
+      // In slicer Z-up, +Y is back; in scene Y-up, +Z is front (mirror sign so scene matches plate!)
+      bottomSlicerOffset: [0, -bottomShift],
+      topSlicerOffset: [0, -topShift],
+      bottomSceneOffset: [0, bottomShift],
+      topSceneOffset: [0, topShift],
+      footprintX: Math.max(bw, tw),
+      footprintY: parallelRowsY,
+      heightZ: Math.max(bh, th),
+    };
+  }
+
+  const bottomShiftX = -(tw * 0.5 + gapMm * 0.5);
+  const topShiftX = bw * 0.5 + gapMm * 0.5;
+  return {
+    packAxis: "x",
+    gapMm,
+    bottomSlicerOffset: [bottomShiftX, 0],
+    topSlicerOffset: [topShiftX, 0],
+    bottomSceneOffset: [bottomShiftX, 0],
+    topSceneOffset: [topShiftX, 0],
+    footprintX: sideBySideX,
+    footprintY: Math.max(bd, td),
+    heightZ: Math.max(bh, th),
+  };
+}
+
 export function createHollowShellGeometry(
   design: DeviceDesign,
   half: "top" | "bottom",
   apertures?: ShellApertureSpec,
 ): THREE.BufferGeometry {
+  if (isNonBoxForm(design.form)) {
+    return buildNonBoxShellGeometry(design, half);
+  }
   const effectiveApertures =
     half === "top" ? (apertures ?? computeDefaultApertures(design)) : undefined;
   const metrics = getEnclosureSplitMetrics(design);
@@ -722,49 +956,35 @@ function serializeGeometryToBinaryStl(
 
 /**
  * Generates a real valid 1:1 millimeter binary STL Blob oriented flat on Z=0 for 3D slicing.
+ * Uses the shared form-aware print orientation & packing layout across all 8 hardware forms.
  */
 export function exportEnclosureStlBlob(
   design: DeviceDesign,
   part: "top" | "bottom" | "combined",
 ): Blob {
-  const metrics = getEnclosureSplitMetrics(design);
   const toExport: THREE.BufferGeometry[] = [];
 
-  const orientForSlicer = (
-    geo: THREE.BufferGeometry,
-    flipFaceDown: boolean,
-    offsetXMm: number,
-  ): THREE.BufferGeometry => {
-    const g = geo.clone();
-    if (flipFaceDown) {
-      // Flip top shell face-down so the exterior faceplate sits flat on the build plate
-      g.rotateX(Math.PI);
-    }
-    // Convert scene Y-up to standard 3D-printer slicer Z-up
-    g.rotateX(Math.PI / 2);
-    g.computeBoundingBox();
-    if (g.boundingBox) {
-      const cx = (g.boundingBox.min.x + g.boundingBox.max.x) * 0.5;
-      const cy = (g.boundingBox.min.y + g.boundingBox.max.y) * 0.5;
-      g.translate(offsetXMm - cx, -cy, -g.boundingBox.min.z);
-    }
-    return g;
-  };
-
-  if (part === "bottom" || part === "combined") {
+  if (part === "combined") {
     const rawBottom = createHollowShellGeometry(design, "bottom");
-    const offsetX =
-      part === "combined" ? -(metrics.effectiveWidth * 0.5 + 6) : 0;
-    toExport.push(orientForSlicer(rawBottom, false, offsetX));
-    rawBottom.dispose();
-  }
-
-  if (part === "top" || part === "combined") {
     const rawTop = createHollowShellGeometry(design, "top");
-    const offsetX =
-      part === "combined" ? metrics.effectiveWidth * 0.5 + 6 : 0;
-    toExport.push(orientForSlicer(rawTop, true, offsetX));
+    const zBottom = orientShellForSlicerZUp(rawBottom, design, "bottom");
+    const zTop = orientShellForSlicerZUp(rawTop, design, "top");
+    rawBottom.dispose();
     rawTop.dispose();
+
+    const packing = computePlatePacking(
+      design,
+      zBottom.boundingBox!,
+      zTop.boundingBox!,
+      14,
+    );
+    zBottom.translate(packing.bottomSlicerOffset[0], packing.bottomSlicerOffset[1], 0);
+    zTop.translate(packing.topSlicerOffset[0], packing.topSlicerOffset[1], 0);
+    toExport.push(zBottom, zTop);
+  } else {
+    const raw = createHollowShellGeometry(design, part);
+    toExport.push(orientShellForSlicerZUp(raw, design, part));
+    raw.dispose();
   }
 
   const combined =
@@ -773,16 +993,246 @@ export function exportEnclosureStlBlob(
     for (const g of toExport) g.dispose();
   }
 
-  const header = `DETENT CAD ${design.code} ${part.toUpperCase()} ${metrics.effectiveWidth}x${metrics.effectiveDepth}x${design.dimensions.height}mm`;
+  const header = `DETENT CAD ${design.code} ${design.form.toUpperCase()} ${part.toUpperCase()} ${design.dimensions.width}x${design.dimensions.depth}x${design.dimensions.height}mm`;
   const blob = serializeGeometryToBinaryStl(combined, header);
   combined.dispose();
   return blob;
+}
+
+function generateNonBoxOpenScadSource(design: DeviceDesign): string {
+  const header = `// ============================================================================
+// DETENT PARAMETRIC ENCLOSURE — ${design.name} (${design.code})
+// Form Factor : ${design.form.toUpperCase()}
+// Print Spec  : ${design.printFilament} · 0.20mm layer height · 15% gyroid infill
+// Units       : Millimeters (mm)
+// ============================================================================
+
+$fn = 96;
+render_mode = "plate"; // "plate" | "assembled" | "bottom" | "top"
+`;
+
+  if (design.form === "lantern") {
+    const m = getLanternMetrics(design);
+    const s = m.rScale.toFixed(4);
+    return `${header}
+diameter_mm   = ${m.diameterMm.toFixed(2)};
+height_mm     = ${m.heightMm.toFixed(2)};
+wall_mm       = ${m.wallMm.toFixed(2)};
+flute_count   = ${m.fluteCount};
+pedestal_h    = ${m.pedestalTopY.toFixed(2)};
+seam_gap      = 0.35;
+r_scale       = ${s};
+
+module pedestal_shell() {
+  difference() {
+    rotate_extrude()
+      polygon(points=[
+        [0, 0], [33*r_scale, 0], [36*r_scale, 0.8], [38.2*r_scale, 2.8],
+        [39*r_scale, 5], [39*r_scale, 23], [38.6*r_scale, 26], [36.8*r_scale, 29],
+        [34.5*r_scale, 32], [34.5*r_scale, pedestal_h],
+        [34.5*r_scale - wall_mm*0.5 - 0.25, pedestal_h],
+        [34.5*r_scale - wall_mm*0.5 - 0.25, pedestal_h + 2.4],
+        [34.5*r_scale - wall_mm*0.5 - 1.45, pedestal_h + 2.4],
+        [39*r_scale - wall_mm, 26], [39*r_scale - wall_mm, 3.0], [0, 3.0]
+      ]);
+    // Rear USB-C 10.2x4.6mm rounded opening at Y=${m.usbcCenterY.toFixed(1)}mm
+    translate([0, -(39*r_scale), ${m.usbcCenterY.toFixed(2)}])
+      rotate([90, 0, 0])
+        hull() {
+          translate([-2.8, 0, 0]) cylinder(d=4.6, h=12, center=true);
+          translate([ 2.8, 0, 0]) cylinder(d=4.6, h=12, center=true);
+        }
+  }
+}
+
+module chimney_shell() {
+  // Standing print orientation; inspect upper dome bridging in slicer
+  difference() {
+    union() {
+      rotate_extrude()
+        polygon(points=[
+          [33.4*r_scale, 0], [34.0*r_scale, 3], [34.0*r_scale, 11],
+          [33.6*r_scale, 51], [32.8*r_scale, 75], [31.5*r_scale, 83],
+          [28.0*r_scale, 91], [22.0*r_scale, 98], [14.0*r_scale, 103],
+          [7.0*r_scale, height_mm - pedestal_h - 0.8], [0, height_mm - pedestal_h - seam_gap],
+          [0, height_mm - pedestal_h - seam_gap - wall_mm],
+          [33.4*r_scale - wall_mm, 74], [33.4*r_scale - wall_mm, 0]
+        ]);
+      // ${m.fluteCount} longitudinal flutes (0.55mm relief)
+      for (i = [0 : flute_count - 1])
+        rotate([0, 0, i * 360 / flute_count])
+          translate([33.6*r_scale, 0, 12])
+            cylinder(r=0.55, h=64, $fn=12);
+    }
+  }
+}
+
+if (render_mode == "plate") {
+  translate([-(diameter_mm * 0.5 + 7), 0, 0]) pedestal_shell();
+  translate([  diameter_mm * 0.5 + 7,  0, 0]) chimney_shell();
+} else if (render_mode == "assembled") {
+  pedestal_shell();
+  translate([0, 0, pedestal_h + seam_gap]) chimney_shell();
+} else if (render_mode == "bottom") {
+  pedestal_shell();
+} else {
+  chimney_shell();
+}
+`;
+  }
+
+  if (design.form === "gauge") {
+    const m = getGaugeMetrics(design);
+    return `${header}
+diameter_mm   = ${m.diameterMm.toFixed(2)};
+depth_mm      = ${m.depthMm.toFixed(2)};
+wall_mm       = ${m.wallMm.toFixed(2)};
+outer_r       = diameter_mm * 0.5;
+relief_r      = ${m.motorReliefR.toFixed(2)}; // Flat rear print surface for SG90 depth
+face_r        = ${m.faceplateOuterR.toFixed(2)};
+shaft_bore_d  = 7.6;
+
+module rear_case() {
+  rotate_extrude()
+    polygon(points=[
+      [0, 0], [relief_r, 0], [outer_r * 0.86, 8], [outer_r, 11.5],
+      [outer_r, ${(m.splitZ - m.rearBackZ - 0.175).toFixed(2)}],
+      [outer_r - wall_mm, ${(m.splitZ - m.rearBackZ - 0.175).toFixed(2)}],
+      [outer_r - wall_mm, 12], [relief_r - wall_mm, wall_mm], [0, wall_mm]
+    ]);
+}
+
+module front_bezel_face() {
+  rotate_extrude()
+    polygon(points=[
+      [shaft_bore_d * 0.5, 0], [outer_r, 0], [outer_r, 8.825],
+      [face_r, 8.825], [face_r, 2.225], [shaft_bore_d * 0.5, 2.225]
+    ]);
+}
+
+if (render_mode == "plate") {
+  translate([-(outer_r + 7), 0, 0]) rear_case();
+  translate([  outer_r + 7,  0, 0]) front_bezel_face();
+} else if (render_mode == "assembled") {
+  rear_case();
+  translate([0, 0, ${(m.splitZ - m.rearBackZ + 0.175).toFixed(2)}]) front_bezel_face();
+} else if (render_mode == "bottom") {
+  rear_case();
+} else {
+  front_bezel_face();
+}
+`;
+  }
+
+  if (design.form === "tray") {
+    const m = getTrayMetrics(design);
+    const s = m.rScale.toFixed(4);
+    return `${header}
+diameter_mm   = ${m.diameterMm.toFixed(2)};
+height_mm     = ${m.heightMm.toFixed(2)};
+dish_depth_mm = ${m.dishDepthMm.toFixed(2)};
+wall_mm       = ${m.wallMm.toFixed(2)};
+landing_y     = ${m.landingY.toFixed(2)};
+optical_d     = 9.0;
+r_scale       = ${s};
+
+module tray_bottom() {
+  rotate_extrude()
+    polygon(points=[
+      [0, 0], [48*r_scale, 0], [55*r_scale, 1.8], [58*r_scale, 6],
+      [58*r_scale, ${(m.splitY - 0.175).toFixed(2)}],
+      [58*r_scale - wall_mm, ${(m.splitY - 0.175).toFixed(2)}],
+      [48*r_scale - wall_mm, wall_mm], [0, wall_mm]
+    ]);
+}
+
+module tray_dish_top() {
+  rotate_extrude()
+    polygon(points=[
+      [optical_d * 0.5, 0], [58*r_scale, 0], [58*r_scale, height_mm - ${m.splitY.toFixed(2)} - 2.5],
+      [55*r_scale, height_mm - ${m.splitY.toFixed(2)}], [51*r_scale, height_mm - ${m.splitY.toFixed(2)} - 1.5],
+      [47*r_scale, landing_y - ${m.splitY.toFixed(2)} + 1.4], [33*r_scale, landing_y - ${m.splitY.toFixed(2)}],
+      [optical_d * 0.5, landing_y - ${m.splitY.toFixed(2)}]
+    ]);
+}
+
+if (render_mode == "plate") {
+  translate([-(diameter_mm * 0.5 + 7), 0, 0]) tray_bottom();
+  translate([  diameter_mm * 0.5 + 7,  0, 0]) tray_dish_top();
+} else if (render_mode == "assembled") {
+  tray_bottom();
+  translate([0, 0, ${(m.splitY + 0.175).toFixed(2)}]) tray_dish_top();
+} else if (render_mode == "bottom") {
+  tray_bottom();
+} else {
+  tray_dish_top();
+}
+`;
+  }
+
+  // Wand (parallel Z-row plate layout so two 148mm halves fit comfortably in 256×256mm)
+  const m = getWandMetrics(design);
+  return `${header}
+length_mm     = ${m.lengthMm.toFixed(2)};
+grip_width_mm = ${m.gripWidthMm.toFixed(2)};
+height_mm     = ${m.heightMm.toFixed(2)};
+wall_mm       = ${m.wallMm.toFixed(2)};
+head_angle    = ${m.headAngleDeg.toFixed(1)}; // Oblique optical nose plane X = nose - tan(angle)*Z
+lanyard_d     = 4.5;
+
+module wand_half(is_upper = true) {
+  difference() {
+    intersection() {
+      // Ergonomic loft envelope trimmed by oblique nose plane
+      hull() {
+        translate([-length_mm * 0.48, 0, 0]) scale([1, 0.55, 0.55]) sphere(d = grip_width_mm * 0.65);
+        translate([-length_mm * 0.15, 0, 0]) scale([1, 0.86, 0.82]) sphere(d = grip_width_mm);
+        translate([ length_mm * 0.36, 0, 0]) scale([1, 1.0,  0.94]) sphere(d = grip_width_mm);
+      }
+      // Keep half above Z=0 parting plane (flat seam-down printing)
+      translate([0, 0, height_mm * 0.5])
+        cube([length_mm + 4, grip_width_mm + 4, height_mm], center = true);
+      // Oblique nose trim plane
+      translate([${m.noseBaseX.toFixed(2)}, 0, 0])
+        rotate([0, 0, -head_angle])
+          translate([-length_mm, 0, 0])
+            cube([length_mm * 2, grip_width_mm * 2, height_mm * 2], center = true);
+    }
+    // Hollow internal PCB & VL53L0X optical cavity
+    translate([0, 0, -0.1])
+      scale([(length_mm - wall_mm * 2) / length_mm, (grip_width_mm - wall_mm * 2) / grip_width_mm, (height_mm - wall_mm * 2) / height_mm])
+        hull() {
+          translate([-length_mm * 0.44, 0, 0]) scale([1, 0.55, 0.55]) sphere(d = grip_width_mm * 0.65);
+          translate([ length_mm * 0.34, 0, 0]) scale([1, 0.96, 0.90]) sphere(d = grip_width_mm);
+        }
+    // Rear lanyard eye
+    translate([${m.lanyardCenter[0].toFixed(2)}, 0, 0])
+      cylinder(d = lanyard_d, h = height_mm, center = true);
+  }
+}
+
+// Parallel Y rows on build plate so two ${m.lengthMm.toFixed(0)}mm halves fit cleanly in 256x256mm
+if (render_mode == "plate") {
+  translate([0, -(grip_width_mm * 0.5 + 7), 0]) wand_half(false);
+  translate([0,   grip_width_mm * 0.5 + 7,  0]) wand_half(true);
+} else if (render_mode == "assembled") {
+  translate([0, 0, 0.175]) wand_half(true);
+  translate([0, 0, -0.175]) mirror([0, 0, 1]) wand_half(false);
+} else if (render_mode == "bottom") {
+  wand_half(false);
+} else {
+  wand_half(true);
+}
+`;
 }
 
 /**
  * Generates a clean, fully parametric OpenSCAD file for the active hardware design.
  */
 export function generateOpenScadSource(design: DeviceDesign): string {
+  if (isNonBoxForm(design.form)) {
+    return generateNonBoxOpenScadSource(design);
+  }
   const m = getEnclosureSplitMetrics(design);
   const { height, wall } = design.dimensions;
   const dispW = design.display.enabled
@@ -962,6 +1412,83 @@ export interface EnclosureClearanceReport {
 export function getEnclosureClearanceReport(
   design: DeviceDesign,
 ): EnclosureClearanceReport {
+  if (design.form === "lantern") {
+    const m = getLanternMetrics(design);
+    const innerR = Math.max(8, m.diameterMm * 0.5 - m.wallMm);
+    const innerH = Math.max(10, m.heightMm - m.wallMm * 2);
+    const vol = Number(((Math.PI * innerR * innerR * innerH * 0.72) / 1000).toFixed(1));
+    const clearanceMm = Number((m.pedestalTopY - m.wallMm - 16.5).toFixed(1));
+    const warnings: string[] = [];
+    if (m.wallMm < 2.2) {
+      warnings.push("Wall under 2.2mm risks thin spots in 0.55mm chimney flute valleys.");
+    }
+    return {
+      ok: clearanceMm >= 0 && m.wallMm >= 1.8,
+      internalVolumeCm3: vol,
+      clearanceMm,
+      warnings,
+    };
+  }
+  if (design.form === "gauge") {
+    const m = getGaugeMetrics(design);
+    const innerD = m.depthMm - m.wallMm * 2;
+    const requiredServoD = 29.0; // TowerPro SG90 body depth
+    const clearanceMm = Number((innerD - requiredServoD).toFixed(1));
+    const vol = Number(
+      ((Math.PI * Math.pow(m.outerR - m.wallMm, 2) * (innerD * 0.65)) / 1000).toFixed(1),
+    );
+    const warnings: string[] = [];
+    if (clearanceMm < 0) {
+      warnings.push(
+        `Rear relief depth (${innerD.toFixed(1)}mm) is tight for 29mm SG90 micro servo; raise depth to ≥36mm.`,
+      );
+    }
+    return {
+      ok: clearanceMm >= 0 && m.wallMm >= 1.8,
+      internalVolumeCm3: vol,
+      clearanceMm,
+      warnings,
+    };
+  }
+  if (design.form === "tray") {
+    const m = getTrayMetrics(design);
+    const cavityH = Math.max(0, m.landingY - m.wallMm * 2);
+    const clearanceMm = Number((cavityH - 5.2).toFixed(1)); // planar XIAO + optical sensor
+    const vol = Number(
+      ((Math.PI * Math.pow(m.outerR - m.wallMm, 2) * cavityH) / 1000).toFixed(1),
+    );
+    const warnings: string[] = [];
+    if (clearanceMm < 0) {
+      warnings.push(
+        `Shallow dish cavity (${cavityH.toFixed(1)}mm); reduce dish depth or raise tray height.`,
+      );
+    }
+    return {
+      ok: clearanceMm >= 0 && m.wallMm >= 1.6,
+      internalVolumeCm3: vol,
+      clearanceMm,
+      warnings,
+    };
+  }
+  if (design.form === "wand") {
+    const m = getWandMetrics(design);
+    const headInnerW = Math.max(0, m.gripWidthMm - m.wallMm * 2);
+    const headInnerH = Math.max(0, m.heightMm - m.wallMm * 2);
+    // VL53L0X optical module envelope: 25.5 × 17.8 × 4.5 mm
+    const clearanceMm = Number(Math.min(headInnerW - 18.2, headInnerH - 12.0).toFixed(1));
+    const vol = Number(((m.lengthMm * headInnerW * headInnerH * 0.58) / 1000).toFixed(1));
+    const warnings: string[] = [];
+    if (headInnerW < 22) {
+      warnings.push("Narrow grip width may crowd the 17.8mm VL53L0X optical breakout.");
+    }
+    return {
+      ok: clearanceMm >= 0 && m.wallMm >= 1.6,
+      internalVolumeCm3: vol,
+      clearanceMm,
+      warnings,
+    };
+  }
+
   const m = getEnclosureSplitMetrics(design);
   const { height, wall } = design.dimensions;
   const innerW = Math.max(0, m.effectiveWidth - wall * 2);

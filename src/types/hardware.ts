@@ -1,4 +1,27 @@
-export type FormFactorId = "field" | "desk" | "dial" | "tile";
+export type FormFactorId =
+  | "field"
+  | "desk"
+  | "dial"
+  | "tile"
+  | "lantern"
+  | "gauge"
+  | "tray"
+  | "wand";
+
+export type ObjectWorld =
+  | "light"
+  | "kinetic"
+  | "surface"
+  | "paper"
+  | "field"
+  | "sound";
+
+export type TwistMutationId =
+  | "kinetic"
+  | "screenless"
+  | "kid-friendly"
+  | "wall-mount"
+  | "crossbreed";
 
 export type MaterialId =
   | "ceramic"
@@ -90,7 +113,10 @@ export interface CatalogComponent {
     | "battery"
     | "inserts"
     | "magnets"
-    | "switch";
+    | "switch"
+    | "servo"
+    | "optics"
+    | "light-ring";
 }
 
 export interface DeviceDisplaySpec {
@@ -103,6 +129,10 @@ export interface DeviceDisplaySpec {
     | "beacon"
     | "plinth"
     | "loom"
+    | "lantern"
+    | "gauge"
+    | "tray"
+    | "wand"
     | "sidequest"
     | "lodestone"
     | "chordling"
@@ -139,6 +169,32 @@ export interface DistinctiveHardwareFeatures {
   hasNfcLandingPad?: boolean;
   hasAmbientLightMatrix?: boolean;
   ambientGlowHex?: string;
+  /** Wall-mounted bracket variant (removes desk feet / adds keyhole mount) */
+  wallMounted?: boolean;
+  /** Softened child-friendly bumper ring & oversized single control */
+  hasKidBumper?: boolean;
+  /** Physical analog servo needle indicator */
+  hasServoNeedle?: boolean;
+  /** Fluted translucent light chimney */
+  hasFlutedChimney?: boolean;
+  /** Oblique dual-lens optical head */
+  hasOpticalHead?: boolean;
+  /** Annular status diffuser ring */
+  hasThermalRing?: boolean;
+  /** Lantern longitudinal flute count (16–48) */
+  fluteCount?: number;
+  /** Gauge easel stand tilt angle in degrees (0–18) */
+  standAngleDeg?: number;
+  /** Tray center dish concavity depth in mm (2–6) */
+  dishDepthMm?: number;
+  /** Wand oblique optical head angle in degrees (0–18) */
+  headAngleDeg?: number;
+  /** Printed physical unit glyph below gauge needle shaft */
+  gaugeUnitLabel?: string;
+  /** Max label on analog gauge face */
+  gaugeScaleMax?: number;
+  /** Crossbreed partner object name for badge/display */
+  crossbreedPartnerName?: string;
 }
 
 export interface DeviceControlsSpec {
@@ -194,6 +250,16 @@ export interface DeviceDesign {
     | "codex-cli";
   productBrief?: ProductBrief;
   features?: DistinctiveHardwareFeatures;
+  /** Curated gallery world category for Explore Objects */
+  world?: ObjectWorld;
+  /** 4-word poetic hook shown on gallery cards */
+  galleryHook?: string;
+  /** Short hardware capability label on gallery cards (e.g. "FLUTED OPAL", "NO SCREEN · SERVO") */
+  physicalTag?: string;
+  /** Soft studio backdrop tint hex for gallery portrait cards */
+  backdropHex?: string;
+  /** Applied Twist This mutations for visual badges */
+  appliedTwists?: TwistMutationId[];
 }
 
 export interface DeviceSimulationState {
@@ -206,6 +272,22 @@ export interface DeviceSimulationState {
   activePage: number;
   activeKeyIndex: number | null;
   lastInteractionLabel: string | null;
+  /** Lantern light fill level 0.25..1.0 */
+  lanternLevel?: number;
+  /** Lantern hourglass flip nonce/flag */
+  lanternFlipped?: boolean;
+  /** Lantern dimmer color temperature normalized 0 (1800K) to 1 (3000K) */
+  lanternWarmth?: number;
+  /** Gauge needle target normalized 0..1 across -75°..+75° */
+  gaugeTarget?: number;
+  /** Tray espresso mug placement state */
+  trayMugPlaced?: boolean;
+  /** Tray thermal light ring state */
+  trayTempState?: "empty" | "hot" | "ready" | "cool";
+  /** Wand optical trigger pulse counter */
+  wandPulseNonce?: number;
+  /** Wand simulated ToF distance reading in mm */
+  wandDistanceMm?: number;
 }
 
 export interface CompatibilityFinding {

@@ -1,10 +1,13 @@
 import * as THREE from "three";
 import type { DeviceDesign } from "@/types/hardware";
 import {
+  computePlatePacking,
   createHollowShellGeometry,
   createRoundedRectShape,
   getEnclosureSplitMetrics,
+  orientShellForSlicerZUp,
 } from "@/lib/cad/enclosureGeometry";
+import { isNonBoxForm } from "@/lib/cad/nonBoxGeometry";
 
 /* ============================================================================
  * ZERO-DEPENDENCY PURE TYPESCRIPT ZIP BUILDER (STORE / METHOD 0 + IEEE CRC32)
@@ -147,30 +150,6 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function orientForSlicerPlate(
-  geo: THREE.BufferGeometry,
-  flipFaceDown: boolean,
-  deskTiltRad = 0,
-): THREE.BufferGeometry {
-  const g = geo.clone();
-  if (flipFaceDown) {
-    if (deskTiltRad > 0.001) {
-      g.rotateX(-deskTiltRad);
-    }
-    g.rotateX(Math.PI);
-  }
-  // Scene Y-up -> Slicer Z-up
-  g.rotateX(Math.PI / 2);
-  g.computeBoundingBox();
-  if (g.boundingBox) {
-    const cx = (g.boundingBox.min.x + g.boundingBox.max.x) * 0.5;
-    const cy = (g.boundingBox.min.y + g.boundingBox.max.y) * 0.5;
-    g.translate(-cx, -cy, -g.boundingBox.min.z);
-  }
-  g.computeBoundingBox();
-  return g;
-}
-
 /** Builds a crisp beveled accent keycap geometry already oriented Z-up flat at Z = 0 */
 function createAccentKeycapZUpGeometry(design: DeviceDesign): THREE.BufferGeometry {
   const keyW = design.controls.keyCount === 1 ? 15.5 : 11.4;
@@ -268,78 +247,98 @@ function getShellHexForFinish(finish: DeviceDesign["finish"]): string {
 }
 
 /**
- * Exports a 100% valid Bambu Studio / OrcaSlicer `.3mf` multi-body archive containing:
- * - Object 1 (`Bottom_Shell`): flat at Z=0 with real M2.5 bosses & ribs
- * - Object 2 (`Top_Shell`): flipped face-down at Z=0 with real cutouts, spaced ≥14mm away
- * - Object 3 (`Accent_Keycap`, when keys exist): separate AMS vermilion slot body
+ * Exports a 100% valid Bambu Studio / OrcaSlicer `.3mf` multi-body archive using
+ * the shared form-aware print orientations and real oriented bounding-box packing:
+ * - Standard forms: Bottom & Top laid side-by-side (or auto-stacked when >250mm wide)
+ * - Wand: Two longitudinal halves arranged in parallel Y rows (~148×86mm) so they
+ *   fit comfortably inside a 256×256mm Bambu build plate!
+ * - Optional Accent_Keycap body when tactile keys are present on box forms.
  */
 export function exportBambuThreeMfBlob(design: DeviceDesign): Blob {
   const metrics = getEnclosureSplitMetrics(design);
   const rawBottom = createHollowShellGeometry(design, "bottom");
   const rawTop = createHollowShellGeometry(design, "top");
 
-  const bottomGeo = orientForSlicerPlate(rawBottom, false, 0);
-  const topGeo = orientForSlicerPlate(
-    rawTop,
-    true,
-    design.form === "desk" ? metrics.deskTiltRad : 0,
-  );
+  const bottomGeo = orientShellForSlicerZUp(rawBottom, design, "bottom");
+  const topGeo = orientShellForSlicerZUp(rawTop, design, "top");
   rawBottom.dispose();
   rawTop.dispose();
 
   const bottomBox = bottomGeo.boundingBox!;
   const topBox = topGeo.boundingBox!;
-  const bottomW = bottomBox.max.x - bottomBox.min.x;
-  const topW = topBox.max.x - topBox.min.x;
-  const maxD = Math.max(
-    bottomBox.max.y - bottomBox.min.y,
-    topBox.max.y - topBox.min.y,
-  );
+  const packing = computePlatePacking(design, bottomBox, topBox, 14, 256);
 
-  // Arrange centered on a standard 256×256mm Bambu build plate with 14mm clearance
+  // Center packed layout on a standard 256×256mm Bambu build plate
   const plateCenter = 128;
-  const gapMm = 14;
-  const bottomX = plateCenter - (topW * 0.5 + gapMm * 0.5);
-  const topX = plateCenter + (bottomW * 0.5 + gapMm * 0.5);
+  const bottomX = plateCenter + packing.bottomSlicerOffset[0];
+  const bottomY = plateCenter + packing.bottomSlicerOffset[1];
+  const topX = plateCenter + packing.topSlicerOffset[0];
+  const topY = plateCenter + packing.topSlicerOffset[1];
 
-  const hasKeys = design.controls.keyCount > 0;
+  const hasKeys = !isNonBoxForm(design.form) && design.controls.keyCount > 0;
   const keyGeo = hasKeys ? createAccentKeycapZUpGeometry(design) : null;
 
-  const usesMagnets = Boolean(design.modules.useMagnets || design.form === "tile");
+  const usesMagnets = Boolean(
+    !isNonBoxForm(design.form) && (design.modules.useMagnets || design.form === "tile"),
+  );
   const floorThick = Math.min(Math.max(1.4, design.dimensions.wall), metrics.bottomH * 0.45);
   const pauseZMm = usesMagnets
     ? (Math.round((floorThick + 3.2) / 0.2) * 0.2).toFixed(2)
     : null;
 
   const shellHex = getShellHexForFinish(design.finish);
+  const bottomName =
+    design.form === "lantern"
+      ? "Lantern_Pedestal"
+      : design.form === "gauge"
+        ? "Gauge_Rear_Case"
+        : design.form === "tray"
+          ? "Tray_Base"
+          : design.form === "wand"
+            ? "Wand_Lower_Grip"
+            : "Bottom_Shell";
+  const topName =
+    design.form === "lantern"
+      ? "Lantern_Fluted_Chimney"
+      : design.form === "gauge"
+        ? "Gauge_Bezel_Faceplate"
+        : design.form === "tray"
+          ? "Tray_Dish_Shell"
+          : design.form === "wand"
+            ? "Wand_Upper_Spine"
+            : "Top_Shell";
+
+  // Assign distinct AMS base material slots for multi-material forms (e.g. Wand charcoal grip / Lantern opal)
+  const bottomMatIdx = design.form === "wand" ? 2 : 0;
+  const topMatIdx = design.form === "lantern" ? 3 : 0;
 
   const objectBlocks: string[] = [];
   const buildItems: string[] = [];
 
   objectBlocks.push(
     [
-      `    <object id="2" name="Bottom_Shell" type="model" pid="1" pindex="0">`,
+      `    <object id="2" name="${bottomName}" type="model" pid="1" pindex="${bottomMatIdx}">`,
       serializeGeometryToThreeMfMeshXml(bottomGeo),
       `    </object>`,
     ].join("\n"),
   );
   buildItems.push(
-    `    <item objectid="2" transform="1 0 0 0 1 0 0 0 1 ${bottomX.toFixed(3)} ${plateCenter.toFixed(3)} 0" />`,
+    `    <item objectid="2" transform="1 0 0 0 1 0 0 0 1 ${bottomX.toFixed(3)} ${bottomY.toFixed(3)} 0" />`,
   );
 
   objectBlocks.push(
     [
-      `    <object id="3" name="Top_Shell" type="model" pid="1" pindex="0">`,
+      `    <object id="3" name="${topName}" type="model" pid="1" pindex="${topMatIdx}">`,
       serializeGeometryToThreeMfMeshXml(topGeo),
       `    </object>`,
     ].join("\n"),
   );
   buildItems.push(
-    `    <item objectid="3" transform="1 0 0 0 1 0 0 0 1 ${topX.toFixed(3)} ${plateCenter.toFixed(3)} 0" />`,
+    `    <item objectid="3" transform="1 0 0 0 1 0 0 0 1 ${topX.toFixed(3)} ${topY.toFixed(3)} 0" />`,
   );
 
   if (keyGeo) {
-    const keyY = plateCenter + maxD * 0.5 + 16;
+    const keyY = plateCenter + packing.footprintY * 0.5 + 16;
     objectBlocks.push(
       [
         `    <object id="4" name="Accent_Keycap" type="model" pid="1" pindex="1">`,
@@ -360,6 +359,8 @@ export function exportBambuThreeMfBlob(design: DeviceDesign): Blob {
     `  <metadata name="Title">${escapeXml(`${design.name} (${design.code})`)}</metadata>`,
     `  <metadata name="Designer">Detent Studio</metadata>`,
     `  <metadata name="Application">Detent CAD Pipeline</metadata>`,
+    `  <metadata name="FormFactor">${escapeXml(design.form)}</metadata>`,
+    `  <metadata name="PackAxis">${packing.packAxis}</metadata>`,
     `  <metadata name="Filament">${escapeXml(design.printFilament)}</metadata>`,
   ];
   if (pauseZMm) {
@@ -374,7 +375,8 @@ export function exportBambuThreeMfBlob(design: DeviceDesign): Blob {
     `    <basematerials id="1">`,
     `      <base name="Shell_Body" displaycolor="${shellHex}" />`,
     `      <base name="Accent_Vermilion" displaycolor="#FA511B" />`,
-    `      <base name="Grip_Charcoal" displaycolor="#2A2C29" />`,
+    `      <base name="Grip_Charcoal" displaycolor="#30332F" />`,
+    `      <base name="Opal_Diffuser" displaycolor="#FFF4DB" />`,
     `    </basematerials>`,
     ...objectBlocks,
     `  </resources>`,

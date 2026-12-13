@@ -40,15 +40,35 @@ export interface PrecisionDockProps {
 
 const FORM_PRESET_DIMS: Record<
   FormFactorId,
-  { width: number; depth: number; height: number; radius: number; label: string }
+  {
+    width: number;
+    depth: number;
+    height: number;
+    radius: number;
+    wall: number;
+    label: string;
+  }
 > = {
-  field: { width: 118, depth: 74, height: 24, radius: 12, label: "Field" },
-  desk: { width: 116, depth: 78, height: 34, radius: 10, label: "Desk" },
-  dial: { width: 82, depth: 82, height: 32, radius: 41, label: "Dial" },
-  tile: { width: 124, depth: 84, height: 15, radius: 9, label: "Tile" },
+  lantern: { width: 78, depth: 78, height: 142, radius: 39, wall: 2.4, label: "Lantern" },
+  gauge: { width: 118, depth: 36, height: 118, radius: 59, wall: 2.4, label: "Gauge" },
+  wand: { width: 148, depth: 36, height: 28, radius: 14, wall: 2.0, label: "Wand" },
+  tray: { width: 116, depth: 116, height: 16, radius: 58, wall: 2.0, label: "Tray" },
+  field: { width: 118, depth: 74, height: 24, radius: 12, wall: 2.4, label: "Field" },
+  desk: { width: 116, depth: 78, height: 34, radius: 10, wall: 2.4, label: "Desk" },
+  dial: { width: 82, depth: 82, height: 32, radius: 41, wall: 2.4, label: "Dial" },
+  tile: { width: 124, depth: 84, height: 15, radius: 9, wall: 2.2, label: "Tile" },
 };
 
-const FORM_ORDER: FormFactorId[] = ["field", "desk", "dial", "tile"];
+const FORM_ORDER: FormFactorId[] = [
+  "lantern",
+  "gauge",
+  "wand",
+  "tray",
+  "field",
+  "desk",
+  "dial",
+  "tile",
+];
 
 function FormSilhouette({
   form,
@@ -59,6 +79,119 @@ function FormSilhouette({
 }) {
   const stroke = active ? "#232421" : "#62635d";
   const accent = active ? "#FA511B" : "#767770";
+
+  if (form === "lantern") {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        {/* Domed fluted opal chimney */}
+        <path
+          d="M7.6 14.3V8.2C7.6 5.1 9.4 3.3 12 3.3C14.6 3.3 16.4 5.1 16.4 8.2V14.3"
+          stroke={stroke}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+        <line x1="10.1" y1="5.6" x2="10.1" y2="13.4" stroke={stroke} strokeWidth="0.95" strokeOpacity="0.6" strokeLinecap="round" />
+        <line x1="12" y1="4.8" x2="12" y2="13.4" stroke={stroke} strokeWidth="0.95" strokeOpacity="0.6" strokeLinecap="round" />
+        <line x1="13.9" y1="5.6" x2="13.9" y2="13.4" stroke={stroke} strokeWidth="0.95" strokeOpacity="0.6" strokeLinecap="round" />
+        {/* Hairline brass dimmer collar */}
+        <line x1="7.1" y1="15.5" x2="16.9" y2="15.5" stroke={accent} strokeWidth="1.65" strokeLinecap="round" />
+        {/* Turned walnut pedestal foot */}
+        <path
+          d="M7.1 17.2H16.9L17.8 19.7C17.9 20.1 17.6 20.6 17.1 20.6H6.9C6.4 20.6 6.1 20.1 6.2 19.7L7.1 17.2Z"
+          stroke={stroke}
+          strokeWidth="1.45"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
+  if (form === "gauge") {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        {/* Circular brass bezel */}
+        <circle cx="12" cy="11.1" r="7.4" stroke={stroke} strokeWidth="1.5" />
+        {/* Printed scale arc */}
+        <path
+          d="M7.6 9.8A4.8 4.8 0 0 1 16.4 9.8"
+          stroke={stroke}
+          strokeWidth="1.0"
+          strokeOpacity="0.55"
+          strokeLinecap="round"
+        />
+        {/* Angled vermilion needle */}
+        <line
+          x1="11.4"
+          y1="12.2"
+          x2="15.3"
+          y2="7.3"
+          stroke={accent}
+          strokeWidth="1.65"
+          strokeLinecap="round"
+        />
+        <circle cx="12" cy="11.4" r="1.35" fill={stroke} />
+        {/* Two tiny folded easel feet */}
+        <path
+          d="M8.3 18.1L7.1 20.6M15.7 18.1L16.9 20.6"
+          stroke={stroke}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  if (form === "wand") {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        {/* Ergonomic tapered baton with oblique optical nose */}
+        <path
+          d="M4.6 16.9L14.1 6.6C14.7 5.9 15.6 5.6 16.5 6.0L19.1 8.5C19.6 9.1 19.4 10.1 18.7 10.7L9.3 19.6C8.3 20.5 6.8 20.5 5.8 19.6L4.6 18.4C4.1 17.9 4.1 17.4 4.6 16.9Z"
+          stroke={stroke}
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        {/* Oblique optical nose divider */}
+        <line
+          x1="15.2"
+          y1="6.4"
+          x2="18.7"
+          y2="9.8"
+          stroke={stroke}
+          strokeWidth="1.15"
+          strokeOpacity="0.65"
+          strokeLinecap="round"
+        />
+        {/* Vermilion thumb trigger dot */}
+        <circle cx="12.3" cy="11.4" r="1.55" fill={accent} />
+      </svg>
+    );
+  }
+
+  if (form === "tray") {
+    return (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        {/* Wide shallow concave dish rim */}
+        <ellipse cx="12" cy="11.4" rx="8.6" ry="4.3" stroke={stroke} strokeWidth="1.5" />
+        {/* Shallow curved underside */}
+        <path
+          d="M3.5 12.1C4.0 16.1 7.6 17.8 12 17.8C16.4 17.8 20.0 16.1 20.5 12.1"
+          stroke={stroke}
+          strokeWidth="1.45"
+          strokeLinecap="round"
+        />
+        {/* Subtle glowing inner bevel arc */}
+        <path
+          d="M6.5 12.5C8.0 14.0 10.0 14.6 12 14.6C14.0 14.6 16.0 14.0 17.5 12.5"
+          stroke={accent}
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
+        {/* Center optical eye dot */}
+        <circle cx="12" cy="11.2" r="1.25" fill={stroke} />
+      </svg>
+    );
+  }
 
   if (form === "field") {
     return (
@@ -200,7 +333,10 @@ export function PrecisionDock({
   const controlOptions = useMemo(
     () =>
       getComponentsByCategory("controls").filter(
-        (c) => c.meshPartId === "encoder" || c.id === "kailh-choc-keys",
+        (c) =>
+          c.meshPartId === "encoder" ||
+          c.id === "kailh-choc-keys" ||
+          c.meshPartId === "servo",
       ),
     [],
   );
@@ -211,17 +347,164 @@ export function PrecisionDock({
 
   const handleSelectForm = (form: FormFactorId) => {
     const preset = FORM_PRESET_DIMS[form];
-    onChangeDesign((prev) => ({
-      ...prev,
-      form,
-      dimensions: {
+    onChangeDesign((prev) => {
+      const baseDims = {
         ...prev.dimensions,
         width: preset.width,
         depth: preset.depth,
         height: preset.height,
         radius: preset.radius,
-      },
-    }));
+        wall: preset.wall,
+      };
+      const baseFeatures = {
+        ...prev.features,
+        hasFlutedChimney: false,
+        hasServoNeedle: false,
+        hasThermalRing: false,
+        hasOpticalHead: false,
+      };
+
+      if (form === "lantern") {
+        const hasLight = prev.modules.sensorIds.some(
+          (id) =>
+            id === "neopixel-stick-8" ||
+            id === "neopixel-ring-24" ||
+            id === "neopixel-jewel",
+        );
+        return {
+          ...prev,
+          form,
+          dimensions: baseDims,
+          display: { ...prev.display, enabled: false },
+          controls: { ...prev.controls, hasEncoder: true, encoderKnurled: true, keyCount: 0 },
+          modules: {
+            ...prev.modules,
+            displayId: null,
+            keysId: null,
+            sensorIds: hasLight
+              ? prev.modules.sensorIds
+              : [...prev.modules.sensorIds, "neopixel-stick-8"],
+          },
+          features: {
+            ...baseFeatures,
+            hasThermalPaperSlot: false,
+            hasAntenna: false,
+            hasNfcLandingPad: false,
+            hasFlutedChimney: true,
+            hasAmbientLightMatrix: true,
+            fluteCount: prev.features?.fluteCount ?? 32,
+            ambientGlowHex: prev.features?.ambientGlowHex ?? "#FFE3AB",
+          },
+        };
+      }
+
+      if (form === "gauge") {
+        return {
+          ...prev,
+          form,
+          dimensions: baseDims,
+          display: { ...prev.display, enabled: false },
+          controls: { ...prev.controls, hasEncoder: false, keyCount: 0 },
+          modules: {
+            ...prev.modules,
+            displayId: null,
+            encoderId: null,
+            keysId: null,
+          },
+          features: {
+            ...baseFeatures,
+            hasThermalPaperSlot: false,
+            hasAntenna: false,
+            hasNfcLandingPad: false,
+            hasAmbientLightMatrix: false,
+            hasServoNeedle: true,
+            standAngleDeg: prev.features?.standAngleDeg ?? 12,
+            gaugeUnitLabel: prev.features?.gaugeUnitLabel ?? "CM",
+            gaugeScaleMax: prev.features?.gaugeScaleMax ?? 100,
+          },
+        };
+      }
+
+      if (form === "tray") {
+        const nextSensors = [...prev.modules.sensorIds];
+        if (!nextSensors.includes("mlx90614-ir-temp")) {
+          nextSensors.push("mlx90614-ir-temp");
+        }
+        if (
+          !nextSensors.some(
+            (id) => id === "neopixel-ring-24" || id === "neopixel-jewel",
+          )
+        ) {
+          nextSensors.push("neopixel-ring-24");
+        }
+        return {
+          ...prev,
+          form,
+          dimensions: baseDims,
+          display: { ...prev.display, enabled: false },
+          controls: { ...prev.controls, hasEncoder: false, keyCount: 0 },
+          modules: {
+            ...prev.modules,
+            displayId: null,
+            encoderId: null,
+            keysId: null,
+            sensorIds: nextSensors,
+          },
+          features: {
+            ...baseFeatures,
+            hasThermalPaperSlot: false,
+            hasAntenna: false,
+            hasNfcLandingPad: false,
+            hasThermalRing: true,
+            dishDepthMm: prev.features?.dishDepthMm ?? 5.6,
+            ambientGlowHex: prev.features?.ambientGlowHex ?? "#FFB03E",
+          },
+        };
+      }
+
+      if (form === "wand") {
+        const hasOptics = prev.modules.sensorIds.some(
+          (id) => id === "vl53l0x" || id === "tcs34725-color",
+        );
+        return {
+          ...prev,
+          form,
+          dimensions: baseDims,
+          display: { ...prev.display, enabled: false },
+          controls: {
+            ...prev.controls,
+            hasEncoder: false,
+            keyCount: 1,
+            keyLabels: ["SCAN"],
+            accentKeyIndex: 0,
+          },
+          modules: {
+            ...prev.modules,
+            displayId: null,
+            encoderId: null,
+            sensorIds: hasOptics
+              ? prev.modules.sensorIds
+              : [...prev.modules.sensorIds, "vl53l0x"],
+          },
+          features: {
+            ...baseFeatures,
+            hasThermalPaperSlot: false,
+            hasAntenna: false,
+            hasNfcLandingPad: false,
+            hasAmbientLightMatrix: false,
+            hasOpticalHead: true,
+            headAngleDeg: prev.features?.headAngleDeg ?? 11,
+          },
+        };
+      }
+
+      return {
+        ...prev,
+        form,
+        dimensions: baseDims,
+        features: baseFeatures,
+      };
+    });
   };
 
   const handleWidthChange = (nextWidth: number) => {
@@ -275,24 +558,33 @@ export function PrecisionDock({
     window.setTimeout(() => onActiveDimensionDrag(null), 900);
   };
 
-  const displayEnabled = Boolean(design.display.enabled);
+  const displayEnabled = Boolean(
+    design.display.enabled || design.modules.displayId === "thermal-printer-58mm",
+  );
   const controlsEnabled = Boolean(
     design.controls.hasEncoder ||
       design.modules.encoderId ||
       design.controls.keyCount > 0 ||
-      design.modules.keysId,
+      design.modules.keysId ||
+      design.features?.hasServoNeedle,
   );
   const sensorsEnabled = design.modules.sensorIds.length > 0;
   const audioEnabled = Boolean(design.modules.audioId);
 
-  const activeDisplayName = !design.display.enabled
-    ? "None"
-    : design.modules.displayId
-      ? COMPONENT_BY_ID[design.modules.displayId]?.shortName ?? "Display"
-      : "Integrated Screen";
+  const activeDisplayName =
+    design.modules.displayId === "thermal-printer-58mm"
+      ? COMPONENT_BY_ID["thermal-printer-58mm"]?.shortName ?? "58mm Thermal Printer"
+      : !design.display.enabled
+        ? "None"
+        : design.modules.displayId
+          ? COMPONENT_BY_ID[design.modules.displayId]?.shortName ?? "Display"
+          : "Integrated Screen";
 
   const activeControlsName = (() => {
     const parts: string[] = [];
+    if (design.features?.hasServoNeedle || design.form === "gauge") {
+      parts.push("SG90 Servo");
+    }
     if (design.modules.encoderId) {
       parts.push(COMPONENT_BY_ID[design.modules.encoderId]?.shortName ?? "Encoder");
     }
@@ -407,21 +699,40 @@ export function PrecisionDock({
   const selectComponentInSlot = (slot: ModuleSlot, comp: CatalogComponent) => {
     if (slot === "display") {
       lastDisplayIdRef.current = comp.id;
-      onChangeDesign((prev) => ({
-        ...prev,
-        display: {
-          ...prev.display,
-          enabled: true,
-          tech: inferDisplayTech(comp.id),
-          resolution: inferResolution(comp.id),
-        },
-        modules: { ...prev.modules, displayId: comp.id },
-      }));
+      if (comp.id === "thermal-printer-58mm") {
+        onChangeDesign((prev) => ({
+          ...prev,
+          display: { ...prev.display, enabled: false },
+          modules: { ...prev.modules, displayId: comp.id },
+          features: { ...prev.features, hasThermalPaperSlot: true },
+        }));
+      } else {
+        onChangeDesign((prev) => ({
+          ...prev,
+          display: {
+            ...prev.display,
+            enabled: true,
+            tech: inferDisplayTech(comp.id),
+            resolution: inferResolution(comp.id),
+          },
+          modules: { ...prev.modules, displayId: comp.id },
+        }));
+      }
       setOpenModule(null);
       return;
     }
 
     if (slot === "controls") {
+      if (comp.meshPartId === "servo") {
+        onChangeDesign((prev) => ({
+          ...prev,
+          features: {
+            ...prev.features,
+            hasServoNeedle: !prev.features?.hasServoNeedle,
+          },
+        }));
+        return;
+      }
       if (comp.meshPartId === "encoder") {
         lastEncoderIdRef.current = comp.id;
         onChangeDesign((prev) => ({
@@ -516,7 +827,13 @@ export function PrecisionDock({
           title={`${design.dimensions.width}×${design.dimensions.depth}×${design.dimensions.height} mm`}
           className="mono-num flex flex-col items-center text-[9.5px] leading-tight text-[#62635d] hover:text-[#232421] cursor-pointer"
         >
-          <span>{design.dimensions.width}</span>
+          <span>
+            {design.form === "lantern" ||
+            design.form === "gauge" ||
+            design.form === "tray"
+              ? `Ø${design.dimensions.width}`
+              : design.dimensions.width}
+          </span>
           <span className="text-[8px] text-[#767770]">MM</span>
         </button>
 
@@ -600,6 +917,9 @@ export function PrecisionDock({
   const isOptionSelected = (slot: ModuleSlot, id: string): boolean => {
     if (slot === "display") return design.modules.displayId === id;
     if (slot === "controls") {
+      if (id === "micro-servo-sg90") {
+        return Boolean(design.features?.hasServoNeedle || design.form === "gauge");
+      }
       return (
         design.modules.encoderId === id ||
         (design.modules.keysId === id && design.controls.keyCount > 0)
@@ -608,6 +928,21 @@ export function PrecisionDock({
     if (slot === "sensors") return design.modules.sensorIds.includes(id);
     return design.modules.audioId === id;
   };
+
+  const isSignatureForm =
+    design.form === "lantern" ||
+    design.form === "gauge" ||
+    design.form === "tray" ||
+    design.form === "wand";
+
+  const signatureDimReadout =
+    design.form === "lantern"
+      ? `Ø${design.dimensions.width} × ${design.dimensions.height}`
+      : design.form === "gauge"
+        ? `Ø${design.dimensions.width} × ${design.dimensions.depth}`
+        : design.form === "tray"
+          ? `Ø${design.dimensions.width} × ${design.dimensions.height}`
+          : `${design.dimensions.width} × ${design.dimensions.depth}`;
 
   return (
     <aside
@@ -726,131 +1061,463 @@ export function PrecisionDock({
       <section className="px-3.5 py-3">
         <div className="flex items-center justify-between mb-2">
           <span className="engraved-label">Dimensions</span>
-          <button
-            type="button"
-            onClick={() => setDimsLinked((l) => !l)}
-            title={
-              dimsLinked
-                ? "Proportional lock on — click to edit Depth & Height"
-                : "Depth & Height unlocked — click to lock proportion"
-            }
-            className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[9.5px] mono-num transition-colors cursor-pointer"
-            style={{
-              backgroundColor: dimsLinked
-                ? "rgba(35,36,33,0.06)"
-                : "rgba(250,81,27,0.12)",
-              color: dimsLinked ? "#62635d" : "#aa3108",
-            }}
-          >
-            {dimsLinked ? (
-              <>
-                <Link2 className="h-2.5 w-2.5" />
-                <span>Linked</span>
-              </>
-            ) : (
-              <>
-                <Unlink2 className="h-2.5 w-2.5" />
-                <span>D / H</span>
-              </>
-            )}
-          </button>
+          {isSignatureForm ? (
+            <span className="mono-num text-[9.5px] text-[#62635d]">
+              {signatureDimReadout}mm
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setDimsLinked((l) => !l)}
+              title={
+                dimsLinked
+                  ? "Proportional lock on — click to edit Depth & Height"
+                  : "Depth & Height unlocked — click to lock proportion"
+              }
+              className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[9.5px] mono-num transition-colors cursor-pointer"
+              style={{
+                backgroundColor: dimsLinked
+                  ? "rgba(35,36,33,0.06)"
+                  : "rgba(250,81,27,0.12)",
+                color: dimsLinked ? "#62635d" : "#aa3108",
+              }}
+            >
+              {dimsLinked ? (
+                <>
+                  <Link2 className="h-2.5 w-2.5" />
+                  <span>Linked</span>
+                </>
+              ) : (
+                <>
+                  <Unlink2 className="h-2.5 w-2.5" />
+                  <span>D / H</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
-        <div className="grid grid-cols-3 gap-0.5">
-          <TactileKnob
-            label="Width"
-            value={design.dimensions.width}
-            min={56}
-            max={160}
-            step={1}
-            unit="mm"
-            defaultValue={FORM_PRESET_DIMS[design.form].width}
-            size={44}
-            onChange={handleWidthChange}
-            onDragStateChange={(d) => onActiveDimensionDrag(d ? "width" : null)}
-          />
-          <TactileKnob
-            label="Corner"
-            value={design.dimensions.radius}
-            min={2}
-            max={Math.min(
-              44,
-              Math.floor(
-                Math.min(design.dimensions.width, design.dimensions.depth) / 2,
-              ),
-            )}
-            step={1}
-            unit="mm"
-            defaultValue={FORM_PRESET_DIMS[design.form].radius}
-            size={44}
-            onChange={(val) =>
-              onChangeDesign((prev) => ({
-                ...prev,
-                dimensions: { ...prev.dimensions, radius: val },
-              }))
-            }
-            onDragStateChange={(d) => onActiveDimensionDrag(d ? "radius" : null)}
-          />
-          <TactileKnob
-            label="Wall"
-            value={design.dimensions.wall}
-            min={1.6}
-            max={4.0}
-            step={0.2}
-            unit="mm"
-            defaultValue={2.4}
-            size={44}
-            onChange={(val) =>
-              onChangeDesign((prev) => ({
-                ...prev,
-                dimensions: { ...prev.dimensions, wall: val },
-              }))
-            }
-            onDragStateChange={(d) => onActiveDimensionDrag(d ? "wall" : null)}
-          />
-        </div>
-
-        {/* Unlocked Depth & Height Steppers */}
-        {!dimsLinked && (
-          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-            {(
-              [
-                { key: "depth", label: "Depth", val: design.dimensions.depth },
-                { key: "height", label: "Height", val: design.dimensions.height },
-              ] as const
-            ).map((item) => (
-              <div
-                key={item.key}
-                className="instrument-well flex flex-col items-center px-1.5 py-1.5"
-              >
-                <span className="engraved-label !text-[8.5px] mb-1">
-                  {item.label}
-                </span>
-                <div className="flex w-full items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => stepDimension(item.key, -2)}
-                    aria-label={`Decrease ${item.label}`}
-                    className="tactile-key flex h-[18px] w-[18px] items-center justify-center rounded-[4px] text-[#232421] cursor-pointer"
-                  >
-                    <Minus className="h-2.5 w-2.5" />
-                  </button>
-                  <span className="mono-num text-[10.5px] text-[#232421]">
-                    {item.val}
-                    <span className="text-[9px] text-[#767770]">mm</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => stepDimension(item.key, 2)}
-                    aria-label={`Increase ${item.label}`}
-                    className="tactile-key flex h-[18px] w-[18px] items-center justify-center rounded-[4px] text-[#232421] cursor-pointer"
-                  >
-                    <Plus className="h-2.5 w-2.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+        {design.form === "lantern" && (
+          <div className="grid grid-cols-2 gap-x-1 gap-y-2">
+            <TactileKnob
+              label="Diameter"
+              value={design.dimensions.width}
+              min={68}
+              max={100}
+              step={1}
+              unit="mm"
+              defaultValue={78}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: {
+                    ...prev.dimensions,
+                    width: val,
+                    depth: val,
+                    radius: Math.round(val / 2),
+                  },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "width" : null)}
+            />
+            <TactileKnob
+              label="Height"
+              value={design.dimensions.height}
+              min={110}
+              max={185}
+              step={1}
+              unit="mm"
+              defaultValue={142}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, height: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "height" : null)}
+            />
+            <TactileKnob
+              label="Flutes"
+              value={design.features?.fluteCount ?? 32}
+              min={16}
+              max={48}
+              step={4}
+              unit="×"
+              defaultValue={32}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  features: {
+                    ...prev.features,
+                    hasFlutedChimney: true,
+                    fluteCount: val,
+                  },
+                }))
+              }
+            />
+            <TactileKnob
+              label="Wall"
+              value={design.dimensions.wall}
+              min={1.8}
+              max={4.0}
+              step={0.2}
+              unit="mm"
+              defaultValue={2.4}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, wall: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "wall" : null)}
+            />
           </div>
+        )}
+
+        {design.form === "gauge" && (
+          <div className="grid grid-cols-2 gap-x-1 gap-y-2">
+            <TactileKnob
+              label="Diameter"
+              value={design.dimensions.width}
+              min={100}
+              max={155}
+              step={1}
+              unit="mm"
+              defaultValue={118}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: {
+                    ...prev.dimensions,
+                    width: val,
+                    height: val,
+                    radius: Math.round(val / 2),
+                  },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "width" : null)}
+            />
+            <TactileKnob
+              label="Case Depth"
+              value={design.dimensions.depth}
+              min={36}
+              max={50}
+              step={1}
+              unit="mm"
+              defaultValue={36}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, depth: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "depth" : null)}
+            />
+            <TactileKnob
+              label="Stand Tilt"
+              value={design.features?.standAngleDeg ?? 12}
+              min={0}
+              max={18}
+              step={1}
+              unit="°"
+              defaultValue={12}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  features: {
+                    ...prev.features,
+                    standAngleDeg: val,
+                  },
+                }))
+              }
+            />
+            <TactileKnob
+              label="Wall"
+              value={design.dimensions.wall}
+              min={1.8}
+              max={4.0}
+              step={0.2}
+              unit="mm"
+              defaultValue={2.4}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, wall: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "wall" : null)}
+            />
+          </div>
+        )}
+
+        {design.form === "tray" && (
+          <div className="grid grid-cols-2 gap-x-1 gap-y-2">
+            <TactileKnob
+              label="Diameter"
+              value={design.dimensions.width}
+              min={96}
+              max={150}
+              step={1}
+              unit="mm"
+              defaultValue={116}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: {
+                    ...prev.dimensions,
+                    width: val,
+                    depth: val,
+                    radius: Math.round(val / 2),
+                  },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "width" : null)}
+            />
+            <TactileKnob
+              label="Height"
+              value={design.dimensions.height}
+              min={16}
+              max={28}
+              step={1}
+              unit="mm"
+              defaultValue={16}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, height: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "height" : null)}
+            />
+            <TactileKnob
+              label="Dish Depth"
+              value={design.features?.dishDepthMm ?? 5.6}
+              min={2}
+              max={6}
+              step={0.2}
+              unit="mm"
+              defaultValue={5.6}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  features: {
+                    ...prev.features,
+                    hasThermalRing: true,
+                    dishDepthMm: val,
+                  },
+                }))
+              }
+            />
+            <TactileKnob
+              label="Wall"
+              value={design.dimensions.wall}
+              min={1.6}
+              max={3.5}
+              step={0.2}
+              unit="mm"
+              defaultValue={2.0}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, wall: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "wall" : null)}
+            />
+          </div>
+        )}
+
+        {design.form === "wand" && (
+          <div className="grid grid-cols-2 gap-x-1 gap-y-2">
+            <TactileKnob
+              label="Length"
+              value={design.dimensions.width}
+              min={128}
+              max={180}
+              step={1}
+              unit="mm"
+              defaultValue={148}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, width: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "width" : null)}
+            />
+            <TactileKnob
+              label="Grip Width"
+              value={design.dimensions.depth}
+              min={30}
+              max={44}
+              step={1}
+              unit="mm"
+              defaultValue={36}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: {
+                    ...prev.dimensions,
+                    depth: val,
+                    radius: Math.min(prev.dimensions.radius, Math.floor(val / 2)),
+                  },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "depth" : null)}
+            />
+            <TactileKnob
+              label="Nose Angle"
+              value={design.features?.headAngleDeg ?? 11}
+              min={0}
+              max={18}
+              step={1}
+              unit="°"
+              defaultValue={11}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  features: {
+                    ...prev.features,
+                    hasOpticalHead: true,
+                    headAngleDeg: val,
+                  },
+                }))
+              }
+            />
+            <TactileKnob
+              label="Wall"
+              value={design.dimensions.wall}
+              min={1.6}
+              max={3.5}
+              step={0.2}
+              unit="mm"
+              defaultValue={2.0}
+              size={44}
+              onChange={(val) =>
+                onChangeDesign((prev) => ({
+                  ...prev,
+                  dimensions: { ...prev.dimensions, wall: val },
+                }))
+              }
+              onDragStateChange={(d) => onActiveDimensionDrag(d ? "wall" : null)}
+            />
+          </div>
+        )}
+
+        {!isSignatureForm && (
+          <>
+            <div className="grid grid-cols-3 gap-0.5">
+              <TactileKnob
+                label="Width"
+                value={design.dimensions.width}
+                min={56}
+                max={160}
+                step={1}
+                unit="mm"
+                defaultValue={FORM_PRESET_DIMS[design.form].width}
+                size={44}
+                onChange={handleWidthChange}
+                onDragStateChange={(d) => onActiveDimensionDrag(d ? "width" : null)}
+              />
+              <TactileKnob
+                label="Corner"
+                value={design.dimensions.radius}
+                min={2}
+                max={Math.min(
+                  44,
+                  Math.floor(
+                    Math.min(design.dimensions.width, design.dimensions.depth) / 2,
+                  ),
+                )}
+                step={1}
+                unit="mm"
+                defaultValue={FORM_PRESET_DIMS[design.form].radius}
+                size={44}
+                onChange={(val) =>
+                  onChangeDesign((prev) => ({
+                    ...prev,
+                    dimensions: { ...prev.dimensions, radius: val },
+                  }))
+                }
+                onDragStateChange={(d) => onActiveDimensionDrag(d ? "radius" : null)}
+              />
+              <TactileKnob
+                label="Wall"
+                value={design.dimensions.wall}
+                min={1.6}
+                max={4.0}
+                step={0.2}
+                unit="mm"
+                defaultValue={2.4}
+                size={44}
+                onChange={(val) =>
+                  onChangeDesign((prev) => ({
+                    ...prev,
+                    dimensions: { ...prev.dimensions, wall: val },
+                  }))
+                }
+                onDragStateChange={(d) => onActiveDimensionDrag(d ? "wall" : null)}
+              />
+            </div>
+
+            {/* Unlocked Depth & Height Steppers */}
+            {!dimsLinked && (
+              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { key: "depth", label: "Depth", val: design.dimensions.depth },
+                    { key: "height", label: "Height", val: design.dimensions.height },
+                  ] as const
+                ).map((item) => (
+                  <div
+                    key={item.key}
+                    className="instrument-well flex flex-col items-center px-1.5 py-1.5"
+                  >
+                    <span className="engraved-label !text-[8.5px] mb-1">
+                      {item.label}
+                    </span>
+                    <div className="flex w-full items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => stepDimension(item.key, -2)}
+                        aria-label={`Decrease ${item.label}`}
+                        className="tactile-key flex h-[18px] w-[18px] items-center justify-center rounded-[4px] text-[#232421] cursor-pointer"
+                      >
+                        <Minus className="h-2.5 w-2.5" />
+                      </button>
+                      <span className="mono-num text-[10.5px] text-[#232421]">
+                        {item.val}
+                        <span className="text-[9px] text-[#767770]">mm</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepDimension(item.key, 2)}
+                        aria-label={`Increase ${item.label}`}
+                        className="tactile-key flex h-[18px] w-[18px] items-center justify-center rounded-[4px] text-[#232421] cursor-pointer"
+                      >
+                        <Plus className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </section>
 

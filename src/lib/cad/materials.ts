@@ -115,6 +115,8 @@ interface TextureCache {
   scaleCardColor?: THREE.CanvasTexture;
   radialAluminumBump?: THREE.CanvasTexture;
   radialAluminumRoughness?: THREE.CanvasTexture;
+  satinBrassRoughness?: THREE.CanvasTexture;
+  analogDials?: Map<string, THREE.CanvasTexture>;
 }
 
 const cache: TextureCache = {};
@@ -384,10 +386,10 @@ function getWalnutTextures(): {
           const tone =
             ring1 * 0.46 + ring2 * 0.24 + fineFiber * 0.22 + (rng() - 0.5) * 0.03 + pore;
 
-          // Rich desaturated espresso-walnut (#4A3528 to #7A5C46)
-          const r = Math.max(46, Math.min(148, Math.round(74 + tone * 42)));
-          const g = Math.max(36, Math.min(118, Math.round(56 + tone * 33)));
-          const b = Math.max(26, Math.min(92, Math.round(42 + tone * 24)));
+          // Warm legible oiled American black walnut (#64412B to #9E6E4C)
+          const r = Math.max(76, Math.min(176, Math.round(98 + tone * 62)));
+          const g = Math.max(52, Math.min(128, Math.round(66 + tone * 46)));
+          const b = Math.max(34, Math.min(92, Math.round(44 + tone * 32)));
 
           const bump = Math.max(
             0,
@@ -993,16 +995,390 @@ export function createEnclosureMaterial(
     case "walnut": {
       const { map, bumpMap, roughnessMap } = getWalnutTextures();
       return new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color("#D4C2B2"),
+        color: new THREE.Color("#E2CDB9"),
         map: map ?? null,
-        roughness: 0.44,
+        roughness: 0.48,
         metalness: 0.0,
-        clearcoat: 0.14,
-        clearcoatRoughness: 0.36,
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.34,
         bumpMap: bumpMap ?? null,
-        bumpScale: 0.0026,
+        bumpScale: 0.0028,
         roughnessMap: roughnessMap ?? null,
+        envMapIntensity: 1.18,
       });
     }
   }
+}
+
+/* ============================================================================
+ * V4 NON-BOX INDUSTRIAL MATERIALS & ANALOG DIAL FACEPLATE
+ * Satin Brass, Fluted Translucent Opal, Smoked Optics, Champagne Aluminum,
+ * Ergonomic Wand Elastomers, Ivory Glaze Mug, and 2048×2048 Analog Dial
+ * ========================================================================== */
+
+function getSatinBrassRoughness(): THREE.CanvasTexture | undefined {
+  if (!canUseCanvas()) return undefined;
+  if (!cache.satinBrassRoughness) {
+    const size = 256;
+    const rng = mulberry32(73313);
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        const streak = (rng() - 0.5) * 18;
+        for (let x = 0; x < size; x++) {
+          const micro = (rng() - 0.5) * 10;
+          const v = Math.max(0, Math.min(255, Math.round(234 + streak + micro)));
+          const idx = (y * size + x) * 4;
+          img.data[idx] = v;
+          img.data[idx + 1] = v;
+          img.data[idx + 2] = v;
+          img.data[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    cache.satinBrassRoughness = configureTexture(new THREE.CanvasTexture(canvas), 2, 2);
+  }
+  return cache.satinBrassRoughness;
+}
+
+/** Satin architectural brass (#BA9257, roughness 0.31, metalness 0.87) */
+export function createSatinBrassMaterial(): THREE.MeshPhysicalMaterial {
+  const roughnessMap = getSatinBrassRoughness();
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#BA9257"),
+    roughness: 0.31,
+    metalness: 0.87,
+    clearcoat: 0.1,
+    clearcoatRoughness: 0.28,
+    roughnessMap: roughnessMap ?? null,
+    envMapIntensity: 1.2,
+  });
+}
+
+/**
+ * Translucent warm opal glass/PETG diffuser for the Lantern fluted chimney.
+ * Supports full physical transmission or an inexpensive translucent fallback.
+ */
+export function createOpalMaterial(opts?: {
+  lowCost?: boolean;
+  emissiveIntensity?: number;
+}): THREE.MeshPhysicalMaterial {
+  const lowCost = opts?.lowCost ?? false;
+  const emissiveIntensity = opts?.emissiveIntensity ?? 0.14;
+  const { roughnessMap } = getCeramicTextures();
+
+  if (lowCost) {
+    return new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color("#FFF6E4"),
+      roughness: 0.44,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.62,
+      emissive: new THREE.Color("#FFAD5C"),
+      emissiveIntensity,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.26,
+      envMapIntensity: 1.32,
+    });
+  }
+
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#FFF6E5"),
+    roughness: 0.44,
+    metalness: 0.0,
+    transmission: 0.52,
+    thickness: 0.03,
+    ior: 1.49,
+    attenuationColor: new THREE.Color("#FFCC84"),
+    attenuationDistance: 0.16,
+    emissive: new THREE.Color("#FFAD5C"),
+    emissiveIntensity,
+    roughnessMap: roughnessMap ?? null,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.28,
+    envMapIntensity: 1.25,
+  });
+}
+
+/** Subtle sapphire-tinted smoked optical convex lens glass (#162936, roughness 0.06, clearcoat 1.0) */
+export function createSmokedOpticsMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#162936"),
+    roughness: 0.06,
+    metalness: 0.15,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    ior: 1.54,
+    reflectivity: 0.96,
+    envMapIntensity: 1.55,
+  });
+}
+
+/** Champagne anodized aluminum for Wand optical bezel & precision collars (#B8AC94) */
+export function createChampagneAluminumMaterial(): THREE.MeshPhysicalMaterial {
+  const { bumpMap, roughnessMap } = getAluminumTextures();
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#B8AC94"),
+    roughness: 0.28,
+    metalness: 0.88,
+    clearcoat: 0.1,
+    clearcoatRoughness: 0.26,
+    bumpMap: bumpMap ?? null,
+    bumpScale: 0.0014,
+    roughnessMap: roughnessMap ?? null,
+    envMapIntensity: 1.22,
+  });
+}
+
+/** Warm light-gray tactical polymer for Wand upper spine (#DCDCD3, roughness 0.56) */
+export function createWandShellMaterial(): THREE.MeshPhysicalMaterial {
+  const { roughnessMap, bumpMap } = getCeramicTextures();
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#DCDCD3"),
+    roughness: 0.56,
+    metalness: 0.0,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.52,
+    roughnessMap: roughnessMap ?? null,
+    bumpMap: bumpMap ?? null,
+    bumpScale: 0.0008,
+  });
+}
+
+/** Matte charcoal elastomer grip for Wand lower half (#30332F, roughness 0.77) */
+export function createWandGripMaterial(): THREE.MeshPhysicalMaterial {
+  const { bumpMap } = getCeramicTextures();
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#30332F"),
+    roughness: 0.77,
+    metalness: 0.02,
+    clearcoat: 0.02,
+    bumpMap: bumpMap ?? null,
+    bumpScale: 0.0016,
+  });
+}
+
+/** Smoked graphite optical nose cap (#202A2C) */
+export function createWandNoseMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#202A2C"),
+    roughness: 0.42,
+    metalness: 0.16,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.34,
+  });
+}
+
+/** Warm ivory stoneware glaze for Tray interactive espresso mug */
+export function createMugCeramicMaterial(): THREE.MeshPhysicalMaterial {
+  const { roughnessMap } = getCeramicTextures();
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color("#F3EFE4"),
+    roughness: 0.24,
+    metalness: 0.0,
+    clearcoat: 0.58,
+    clearcoatRoughness: 0.16,
+    roughnessMap: roughnessMap ?? null,
+    transparent: true,
+    opacity: 1,
+  });
+}
+
+export interface AnalogDialTextureOptions {
+  unitLabel?: string;
+  scaleMax?: number;
+  makerMark?: string;
+}
+
+/**
+ * Generates and caches a crisp 2048 × 2048 sRGB vintage-voltmeter analog dial
+ * CanvasTexture mapped planar to the Ø101.2mm Gauge faceplate.
+ * Pure printed archival paper (#EEE9DB) & charcoal ink (#272820) — zero digital glow.
+ */
+export function createAnalogDialTexture(
+  opts?: AnalogDialTextureOptions,
+): THREE.CanvasTexture | null {
+  if (!canUseCanvas()) return null;
+
+  const unitLabel = (opts?.unitLabel ?? "CM").trim().toUpperCase().slice(0, 10);
+  const scaleMax = opts?.scaleMax && opts.scaleMax > 0 ? opts.scaleMax : 100;
+  const makerMark = (opts?.makerMark ?? "DETENT · NO. 02").trim().toUpperCase().slice(0, 24);
+  const key = `${unitLabel}|${scaleMax}|${makerMark}`;
+
+  if (!cache.analogDials) {
+    cache.analogDials = new Map();
+  }
+  const existing = cache.analogDials.get(key);
+  if (existing) return existing;
+
+  const size = 2048;
+  const half = size * 0.5;
+  const faceDiameterMm = 101.2;
+  const pxPerMm = size / faceDiameterMm;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  // 1. Archival cream paper stock (#EEE9DB)
+  ctx.fillStyle = "#EEE9DB";
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle radial paper vignette near recessed bezel edge
+  const vignette = ctx.createRadialGradient(half, half, half * 0.72, half, half, half);
+  vignette.addColorStop(0, "rgba(39, 40, 32, 0)");
+  vignette.addColorStop(0.86, "rgba(39, 40, 32, 0.025)");
+  vignette.addColorStop(1, "rgba(39, 40, 32, 0.09)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, size, size);
+
+  // Very subtle cotton-paper fiber stipple (deterministic)
+  const rng = mulberry32(204810);
+  ctx.fillStyle = "rgba(39, 40, 32, 0.018)";
+  for (let i = 0; i < 6000; i++) {
+    const px = rng() * size;
+    const py = rng() * size;
+    const r = 0.8 + rng() * 1.4;
+    ctx.fillRect(px, py, r, r);
+  }
+
+  const ink = "#272820";
+  const scaleOuterR = 45.0; // mm
+
+  // Fine outer arc hairline from -75° to +75° (in canvas coords, -90° is 12 o'clock)
+  const startCanvasAngle = THREE.MathUtils.degToRad(-90 - 75);
+  const endCanvasAngle = THREE.MathUtils.degToRad(-90 + 75);
+  ctx.strokeStyle = "rgba(39, 40, 32, 0.28)";
+  ctx.lineWidth = 0.24 * pxPerMm;
+  ctx.beginPath();
+  ctx.arc(half, half, scaleOuterR * pxPerMm, startCanvasAngle, endCanvasAngle, false);
+  ctx.stroke();
+
+  // Inner concentric fine reference arc at R = 39.6mm
+  ctx.strokeStyle = "rgba(39, 40, 32, 0.14)";
+  ctx.lineWidth = 0.16 * pxPerMm;
+  ctx.beginPath();
+  ctx.arc(half, half, (scaleOuterR - 5.4) * pxPerMm, startCanvasAngle, endCanvasAngle, false);
+  ctx.stroke();
+
+  const isRainBarometer = unitLabel === "RAIN MIN";
+
+  // 2. Crisp tick marks from -75° to +75°
+  ctx.strokeStyle = ink;
+  ctx.lineCap = "butt";
+  if (isRainBarometer) {
+    // Fable 5.2 barometer scale: 7 honest stations 25° apart (matching ~3° SG90 deadband)
+    for (let i = 0; i <= 24; i++) {
+      const v = i / 24;
+      const a = THREE.MathUtils.degToRad(-75 + 150 * v);
+      const isMajor = i % 4 === 0;
+      const tickLen = isMajor ? 5.8 : 2.3;
+      const tickW = isMajor ? 0.65 : 0.24;
+      const rOuter = scaleOuterR;
+      const rInner = scaleOuterR - tickLen;
+      ctx.strokeStyle = isMajor && i === 0 ? "#D94B2B" : ink;
+      ctx.lineWidth = tickW * pxPerMm;
+      ctx.beginPath();
+      ctx.moveTo(half + rOuter * Math.sin(a) * pxPerMm, half - rOuter * Math.cos(a) * pxPerMm);
+      ctx.lineTo(half + rInner * Math.sin(a) * pxPerMm, half - rInner * Math.cos(a) * pxPerMm);
+      ctx.stroke();
+    }
+  } else {
+    for (let i = 0; i <= 60; i++) {
+      const v = i / 60;
+      const a = THREE.MathUtils.degToRad(-75 + 150 * v);
+      const isMajor = i % 6 === 0;
+      const isMid = !isMajor && i % 3 === 0;
+      const tickLen = isMajor ? 5.4 : isMid ? 3.2 : 2.2;
+      const tickW = isMajor ? 0.55 : isMid ? 0.3 : 0.22;
+
+      const rOuter = scaleOuterR;
+      const rInner = scaleOuterR - tickLen;
+
+      const x0 = half + rOuter * Math.sin(a) * pxPerMm;
+      const y0 = half - rOuter * Math.cos(a) * pxPerMm;
+      const x1 = half + rInner * Math.sin(a) * pxPerMm;
+      const y1 = half - rInner * Math.cos(a) * pxPerMm;
+
+      ctx.lineWidth = tickW * pxPerMm;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+
+  // 3. Crisp IBM Plex Mono labels (radius 34.0mm)
+  const labelRadiusMm = isRainBarometer ? 33.4 : 34.5;
+  const labelFontPx = Math.round((isRainBarometer ? 4.4 : 5.1) * pxPerMm);
+  ctx.fillStyle = ink;
+  ctx.font = `500 ${labelFontPx}px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  if (isRainBarometer) {
+    const rainLabels = ["NOW", "15", "30", "45", "60", "90", "DRY"];
+    for (let step = 0; step < rainLabels.length; step++) {
+      const v = step / (rainLabels.length - 1);
+      const a = THREE.MathUtils.degToRad(-75 + 150 * v);
+      const lx = half + labelRadiusMm * Math.sin(a) * pxPerMm;
+      const ly = half - labelRadiusMm * Math.cos(a) * pxPerMm;
+      ctx.fillStyle = step === 0 ? "#D94B2B" : ink;
+      ctx.fillText(rainLabels[step], lx, ly);
+    }
+  } else {
+    for (let step = 0; step <= 5; step++) {
+      const v = step / 5;
+      const a = THREE.MathUtils.degToRad(-75 + 150 * v);
+      const val = Math.round(scaleMax * v);
+      const lx = half + labelRadiusMm * Math.sin(a) * pxPerMm;
+      const ly = half - labelRadiusMm * Math.cos(a) * pxPerMm;
+      ctx.fillText(String(val), lx, ly);
+    }
+  }
+
+  // 4. Physical unit glyph below shaft (Y = -15.5 mm)
+  const unitFontPx = Math.round(3.8 * pxPerMm);
+  ctx.fillStyle = "rgba(39, 40, 32, 0.82)";
+  ctx.font = `500 ${unitFontPx}px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(unitLabel, half, half + 15.5 * pxPerMm);
+
+  // Delicate short rule beneath unit glyph
+  ctx.strokeStyle = "rgba(39, 40, 32, 0.22)";
+  ctx.lineWidth = 0.22 * pxPerMm;
+  ctx.beginPath();
+  ctx.moveTo(half - 5.5 * pxPerMm, half + 20.5 * pxPerMm);
+  ctx.lineTo(half + 5.5 * pxPerMm, half + 20.5 * pxPerMm);
+  ctx.stroke();
+
+  // 5. Restrained maker's mark at Y = -31 mm
+  const markFontPx = Math.round(2.45 * pxPerMm);
+  ctx.fillStyle = "rgba(39, 40, 32, 0.48)";
+  ctx.font = `500 ${markFontPx}px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(makerMark, half, half + 31.0 * pxPerMm);
+
+  // Subtle recessed dark circle around Ø7.6mm shaft aperture so edge reads crisp
+  ctx.fillStyle = "#1E1F1B";
+  ctx.beginPath();
+  ctx.arc(half, half, 3.85 * pxPerMm, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+
+  cache.analogDials.set(key, tex);
+  return tex;
 }

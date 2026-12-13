@@ -14,7 +14,13 @@ import {
   type IdeationProposal,
   type RefinementPrompt,
 } from "@/lib/hardware/ideationEngine";
-import type { ByokSettings, MaterialId } from "@/types/hardware";
+import type {
+  ByokSettings,
+  DeviceDesign,
+  DistinctiveHardwareFeatures,
+  FormFactorId,
+  MaterialId,
+} from "@/types/hardware";
 import {
   callLocalSubCli,
   isLocalhostRequest,
@@ -39,6 +45,16 @@ type ResolvedProvider =
 const VALID_ARCHETYPES = new Set<FormArchetypeId>(
   FORM_ARCHETYPE_OPTIONS.map((a) => a.id)
 );
+const VALID_FORMS = new Set<FormFactorId>([
+  "lantern",
+  "gauge",
+  "tray",
+  "wand",
+  "field",
+  "desk",
+  "dial",
+  "tile",
+]);
 const VALID_FINISHES = new Set<MaterialId>([
   "ceramic",
   "aluminum",
@@ -46,6 +62,113 @@ const VALID_FINISHES = new Set<MaterialId>([
   "polycarbonate",
   "walnut",
 ]);
+
+const SIGNATURE_FORM_DEFAULTS: Partial<
+  Record<
+    FormFactorId,
+    {
+      dimensions: DeviceDesign["dimensions"];
+      features: DistinctiveHardwareFeatures;
+      defaultSensorIds: string[];
+      screenless: boolean;
+    }
+  >
+> = {
+  lantern: {
+    dimensions: { width: 78, depth: 78, height: 142, radius: 39, wall: 2.4 },
+    features: {
+      hasFlutedChimney: true,
+      hasAmbientLightMatrix: true,
+      fluteCount: 32,
+      ambientGlowHex: "#FFE3AB",
+    },
+    defaultSensorIds: ["neopixel-stick-8", "mpu6050-imu"],
+    screenless: true,
+  },
+  gauge: {
+    dimensions: { width: 118, depth: 36, height: 118, radius: 59, wall: 2.4 },
+    features: {
+      hasServoNeedle: true,
+      standAngleDeg: 12,
+      gaugeUnitLabel: "CM",
+      gaugeScaleMax: 100,
+    },
+    defaultSensorIds: [],
+    screenless: true,
+  },
+  tray: {
+    dimensions: { width: 116, depth: 116, height: 16, radius: 58, wall: 2.0 },
+    features: {
+      hasThermalRing: true,
+      dishDepthMm: 5.6,
+      ambientGlowHex: "#FFB03E",
+    },
+    defaultSensorIds: ["mlx90614-ir-temp", "neopixel-ring-24"],
+    screenless: true,
+  },
+  wand: {
+    dimensions: { width: 148, depth: 36, height: 28, radius: 14, wall: 2.0 },
+    features: {
+      hasOpticalHead: true,
+      headAngleDeg: 11,
+    },
+    defaultSensorIds: ["vl53l0x"],
+    screenless: true,
+  },
+};
+
+function applyFormSilhouette(design: DeviceDesign, form: FormFactorId): DeviceDesign {
+  const sig = SIGNATURE_FORM_DEFAULTS[form];
+  if (!sig) {
+    return { ...design, form };
+  }
+
+  const nextSensors = Array.from(
+    new Set([...design.modules.sensorIds, ...sig.defaultSensorIds])
+  ).slice(0, 4);
+
+  return {
+    ...design,
+    form,
+    dimensions: { ...sig.dimensions },
+    display: sig.screenless
+      ? { ...design.display, enabled: false }
+      : design.display,
+    controls:
+      form === "wand"
+        ? {
+            ...design.controls,
+            hasEncoder: false,
+            keyCount: 1,
+            keyLabels: ["SCAN"],
+            accentKeyIndex: 0,
+          }
+        : form === "gauge" || form === "tray"
+        ? { ...design.controls, hasEncoder: false, keyCount: 0, keyLabels: [] }
+        : design.controls,
+    modules: {
+      ...design.modules,
+      displayId: sig.screenless ? null : design.modules.displayId,
+      encoderId:
+        form === "gauge" || form === "tray" || form === "wand"
+          ? null
+          : design.modules.encoderId,
+      keysId:
+        form === "gauge" || form === "tray" || form === "lantern"
+          ? null
+          : design.modules.keysId,
+      sensorIds: nextSensors,
+    },
+    features: {
+      ...design.features,
+      hasFlutedChimney: false,
+      hasServoNeedle: false,
+      hasThermalRing: false,
+      hasOpticalHead: false,
+      ...sig.features,
+    },
+  };
+}
 
 function resolveProviderAndKey(
   requestedProvider: ByokSettings["provider"] | undefined,
@@ -199,7 +322,15 @@ Your job is to help everyday creators discover what $7–$48 off-the-shelf elect
 STRICT CREATIVE RULES:
 - NEVER name anything "Side Quest" or "SQ-01".
 - NEVER default to 3 boring variations of "a ceramic rectangle with an OLED and a knob".
-- Embrace bold physical diversity: screenless diffused light totems, one-button thermal receipt printers, NFC wooden-token audio docks, off-grid LoRa radios with stubby antennas, oiled-walnut e-paper monoliths, and smoked-polycarbonate exposed-PCB instruments.
+- Actively use ALL 8 physical silhouettes Detent can fabricate, especially the 4 non-box sculptural forms:
+  * "lantern" — Tall fluted opal ambient light/countdown/breath tower resting on a turned pedestal (Ø78 × 142mm, screenless glow column).
+  * "gauge" — Upright circular analog servo-needle instrument on tiny folded brass feet (Ø118 × 36mm, vintage voltmeter feel, zero screen).
+  * "tray" — Ultra-low concave ceramic landing dish, smart coaster, or valet tray with central optical eye and hidden inner glow ring (Ø116 × 16mm).
+  * "wand" — Ergonomic tapered handheld baton with an oblique dual-lens optical nose and vermilion thumb trigger (148 × 36 × 28mm, optical/ranging/color/musical tool).
+  * "field" — Pocketable trail radio (LoRa + stubby antenna) or exposed-PCB pocket instrument.
+  * "desk" — Angled countertop wedge for one-button 58mm thermal ticket printers or walnut e-paper monoliths.
+  * "dial" — Weighted circular rotary puck or wooden-token NFC story dock.
+  * "tile" — Slim magnetic wall/fridge slate or frosted mmWave ambient room totem.
 - Be honest about real-world physics, battery draw, and cost.
 
 Available off-the-shelf capability IDs:
@@ -219,6 +350,7 @@ Return STRICT JSON ONLY matching this schema:
       "pitch": "One vivid sentence describing the physical object and experience",
       "ritual": "How a human physically touches or triggers it in the first 3 seconds",
       "whyHardwareWins": "One sentence on why this physical object beats a smartphone app",
+      "form": "lantern | gauge | tray | wand | field | desk | dial | tile",
       "formArchetype": "screenless-totem | paper-dispenser | field-radio | walnut-monolith | rotary-dock | exposed-pcb",
       "finish": "ceramic | aluminum | pla | polycarbonate | walnut",
       "capabilityIds": ["2 to 4 valid capability IDs from the list above"],
@@ -404,6 +536,14 @@ function mergeLlmResponse(
         ? (item.formArchetype as FormArchetypeId)
         : undefined;
 
+    const requestedForm: FormFactorId | undefined =
+      typeof item.form === "string" && VALID_FORMS.has(item.form as FormFactorId)
+        ? (item.form as FormFactorId)
+        : typeof item.formArchetype === "string" &&
+          VALID_FORMS.has(item.formArchetype as FormFactorId)
+        ? (item.formArchetype as FormFactorId)
+        : undefined;
+
     let design = fallbackProp.design;
     if (archetype) {
       design = refineDesignWithChoice(design, { formArchetype: archetype, ritual });
@@ -413,6 +553,10 @@ function mergeLlmResponse(
 
     for (const capId of validCaps) {
       design = refineDesignWithChoice(design, { addCapabilityId: capId });
+    }
+
+    if (requestedForm) {
+      design = applyFormSilhouette(design, requestedForm);
     }
 
     if (item.screenless === true && design.display.enabled) {

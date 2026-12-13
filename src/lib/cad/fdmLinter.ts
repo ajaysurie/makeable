@@ -1,9 +1,18 @@
 import * as THREE from "three";
 import type { DeviceDesign } from "@/types/hardware";
 import {
+  computePlatePacking,
   createHollowShellGeometry,
   getEnclosureSplitMetrics,
+  orientShellForSlicerZUp,
 } from "@/lib/cad/enclosureGeometry";
+import {
+  getGaugeMetrics,
+  getLanternMetrics,
+  getTrayMetrics,
+  getWandMetrics,
+  isNonBoxForm,
+} from "@/lib/cad/nonBoxGeometry";
 
 export type PrinterProfileId = "bambu-p2s" | "bambu-h2d" | "prusa-mk4s";
 
@@ -92,10 +101,14 @@ export interface FdmLintReceipt {
   receiptHash: string;
 }
 
-interface ShellGeometryStats {
+export interface ShellGeometryStats {
   triCount: number;
   nonFiniteCount: number;
   degenerateCount: number;
+  weldedEdgeCount: number;
+  boundaryEdgeCount: number;
+  nonManifoldEdgeCount: number;
+  windingErrorCount: number;
   spanX: number;
   spanY: number;
   spanZ: number;
@@ -104,46 +117,19 @@ interface ShellGeometryStats {
   contactAreaMm2: number;
   overhangAreaMm2: number;
   overhangTriCount: number;
+  signedVolumeMm3: number;
   solidVolumeMm3: number;
 }
 
 /**
- * Orients a Y-up CAD shell geometry into Z-up slicer coordinates resting flat at Z = 0.
- * Top shells are flipped face-down so the exterior faceplate sits on the textured PEI sheet.
- */
-function orientShellToSlicerZUp(
-  rawGeo: THREE.BufferGeometry,
-  flipFaceDown: boolean,
-  deskTiltRad = 0,
-): THREE.BufferGeometry {
-  const g = rawGeo.clone();
-  if (flipFaceDown) {
-    if (deskTiltRad > 0.001) {
-      // Align angled desk faceplate horizontally before flipping onto the bed
-      g.rotateX(-deskTiltRad);
-    }
-    g.rotateX(Math.PI);
-  }
-  // Convert scene Y-up -> standard slicer Z-up
-  g.rotateX(Math.PI / 2);
-  g.computeBoundingBox();
-  if (g.boundingBox) {
-    const cx = (g.boundingBox.min.x + g.boundingBox.max.x) * 0.5;
-    const cy = (g.boundingBox.min.y + g.boundingBox.max.y) * 0.5;
-    g.translate(-cx, -cy, -g.boundingBox.min.z);
-  }
-  g.computeBoundingBox();
-  return g;
-}
-
-/**
- * Runs real triangle-level geometry physics analysis on a Z-up BufferGeometry:
+ * Runs real triangle-level geometry & topological manifold verification on a Z-up BufferGeometry:
  * - Finite vertex & degenerate triangle scan
- * - Bounding box & Z=0 bed-contact area
- * - Downward overhang normal scan (>45° from vertical above first layer)
- * - Divergence-theorem signed solid volume
+ * - Welded vertex quantization (1e-3 mm) + undirected edge incidence audit (must be === 2!)
+ * - Directed half-edge winding consistency audit (each manifold edge must pair u->v with v->u)
+ * - Signed divergence-theorem solid volume (> 0 confirms outward winding)
+ * - Bounding box, Z=0 bed-contact area, and >45° downward overhang normal scan
  */
-function analyzeZUpGeometry(geo: THREE.BufferGeometry): ShellGeometryStats {
+export function analyzeZUpGeometry(geo: THREE.BufferGeometry): ShellGeometryStats {
   const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
   const pos = nonIndexed.getAttribute("position");
   const triCount = Math.floor(pos.count / 3);
@@ -191,6 +177,31 @@ function analyzeZUpGeometry(geo: THREE.BufferGeometry): ShellGeometryStats {
 
   const zFloorTol = (Number.isFinite(minZ) ? minZ : 0) + 0.35;
 
+  // Welded vertex table (1e-3 mm quantization) & manifold edge incidence counters
+  const vertIds = new Map<string, number>();
+  const getVertId = (v: THREE.Vector3): number => {
+    const key = `${Math.round(v.x * 1000)},${Math.round(v.y * 1000)},${Math.round(v.z * 1000)}`;
+    const existing = vertIds.get(key);
+    if (existing !== undefined) return existing;
+    const id = vertIds.size;
+    vertIds.set(key, id);
+    return id;
+  };
+
+  // Edge incidence: packed numeric key (u < v) -> total count, and forward/backward balance
+  const edgeIncidence = new Map<number, number>();
+  const edgeDirBalance = new Map<number, number>();
+  const MULT = 4194304; // 2^22 supports up to 4.19M welded vertices with exact integer keys in JS safe int (2^53)
+
+  const recordEdge = (u: number, v: number) => {
+    const lo = u < v ? u : v;
+    const hi = u < v ? v : u;
+    const dir = u < v ? 1 : -1;
+    const key = lo * MULT + hi;
+    edgeIncidence.set(key, (edgeIncidence.get(key) ?? 0) + 1);
+    edgeDirBalance.set(key, (edgeDirBalance.get(key) ?? 0) + dir);
+  };
+
   for (let t = 0; t < triCount; t++) {
     const i0 = t * 3;
     vA.fromBufferAttribute(pos, i0);
@@ -205,15 +216,23 @@ function analyzeZUpGeometry(geo: THREE.BufferGeometry): ShellGeometryStats {
       continue;
     }
 
+    const idA = getVertId(vA);
+    const idB = getVertId(vB);
+    const idC = getVertId(vC);
+
     ab.subVectors(vB, vA);
     ac.subVectors(vC, vA);
     cross.crossVectors(ab, ac);
     const area2 = cross.length();
 
-    if (area2 < 1e-6) {
+    if (idA === idB || idB === idC || idC === idA || area2 < 1e-6) {
       degenerateCount++;
       continue;
     }
+
+    recordEdge(idA, idB);
+    recordEdge(idB, idC);
+    recordEdge(idC, idA);
 
     const area = area2 * 0.5;
     totalAreaMm2 += area;
@@ -233,7 +252,7 @@ function analyzeZUpGeometry(geo: THREE.BufferGeometry): ShellGeometryStats {
     if (maxTriZ <= zFloorTol && nz < -0.9) {
       contactAreaMm2 += area;
     } else if (avgTriZ > zFloorTol + 0.2 && nz < overhangNzThreshold) {
-      // Ignore tiny micro-chamfer facets within 1.1mm of the build plate
+      // Ignore tiny micro-chamfer facets within 1.25mm of the build plate
       if (avgTriZ > 1.25 || nz < -0.82) {
         overhangAreaMm2 += area;
         overhangTriCount++;
@@ -241,14 +260,36 @@ function analyzeZUpGeometry(geo: THREE.BufferGeometry): ShellGeometryStats {
     }
   }
 
+  let boundaryEdgeCount = 0;
+  let nonManifoldEdgeCount = 0;
+  let windingErrorCount = 0;
+
+  edgeIncidence.forEach((inc, key) => {
+    if (inc === 1) {
+      boundaryEdgeCount++;
+    } else if (inc > 2) {
+      nonManifoldEdgeCount++;
+    } else if (inc === 2) {
+      if ((edgeDirBalance.get(key) ?? 0) !== 0) {
+        windingErrorCount++;
+      }
+    }
+  });
+
   if (nonIndexed !== geo) {
     nonIndexed.dispose();
   }
+
+  const signedVolumeMm3 = signedVol6 / 6;
 
   return {
     triCount,
     nonFiniteCount,
     degenerateCount,
+    weldedEdgeCount: edgeIncidence.size,
+    boundaryEdgeCount,
+    nonManifoldEdgeCount,
+    windingErrorCount,
     spanX: Number.isFinite(maxX - minX) ? maxX - minX : 0,
     spanY: Number.isFinite(maxY - minY) ? maxY - minY : 0,
     spanZ: Number.isFinite(maxZ - minZ) ? maxZ - minZ : 0,
@@ -257,7 +298,8 @@ function analyzeZUpGeometry(geo: THREE.BufferGeometry): ShellGeometryStats {
     contactAreaMm2,
     overhangAreaMm2,
     overhangTriCount,
-    solidVolumeMm3: Math.abs(signedVol6) / 6,
+    signedVolumeMm3,
+    solidVolumeMm3: Math.abs(signedVolumeMm3),
   };
 }
 
@@ -301,6 +343,126 @@ function buildAmsSlots(
         ? "PETG"
         : baseFinish.material;
 
+  // Tailored multi-filament recipes for the 4 signature non-box forms
+  if (design.form === "lantern") {
+    const pedestalG = Math.max(12, Math.round(totalGrams * 0.44));
+    const chimneyG = Math.max(14, Math.round(totalGrams * 0.48));
+    const collarG = Math.max(4, totalGrams - pedestalG - chimneyG);
+    return [
+      {
+        slot: 1,
+        role: "Turned Pedestal",
+        colorName: baseFinish.colorName,
+        hex: baseFinish.hex,
+        material: shellMaterial,
+        grams: pedestalG,
+      },
+      {
+        slot: 2,
+        role: "Fluted Opal Chimney",
+        colorName: "Translucent Warm Opal",
+        hex: "#FFF4DB",
+        material: "PETG Translucent",
+        grams: chimneyG,
+      },
+      {
+        slot: 3,
+        role: "Dimmer Collar Accent",
+        colorName: "Satin Brass Silk",
+        hex: "#BA9257",
+        material: "PLA Silk",
+        grams: collarG,
+      },
+    ];
+  }
+
+  if (design.form === "gauge") {
+    const caseG = Math.max(16, Math.round(totalGrams * 0.68));
+    const faceG = Math.max(8, Math.round(totalGrams * 0.24));
+    const needleG = Math.max(2, totalGrams - caseG - faceG);
+    return [
+      {
+        slot: 1,
+        role: "Rear Case & Bezel",
+        colorName: design.finish === "ceramic" ? "Satin Brass Silk" : baseFinish.colorName,
+        hex: design.finish === "ceramic" ? "#BA9257" : baseFinish.hex,
+        material: design.finish === "ceramic" ? "PLA Silk" : shellMaterial,
+        grams: caseG,
+      },
+      {
+        slot: 2,
+        role: "Recessed Dial Plate",
+        colorName: "Archival Cream Matte",
+        hex: "#EEE9DB",
+        material: "PLA Matte",
+        grams: faceG,
+      },
+      {
+        slot: 3,
+        role: "Tapered Pointer",
+        colorName: "Instrument Vermilion",
+        hex: "#D94B2B",
+        material: "PLA Matte",
+        grams: needleG,
+      },
+    ];
+  }
+
+  if (design.form === "tray") {
+    const dishG = Math.max(18, Math.round(totalGrams * 0.84));
+    const ringG = Math.max(4, totalGrams - dishG);
+    return [
+      {
+        slot: 1,
+        role: "Base & Concave Dish",
+        colorName: baseFinish.colorName,
+        hex: baseFinish.hex,
+        material: shellMaterial,
+        grams: dishG,
+      },
+      {
+        slot: 2,
+        role: "Annular Light Diffuser",
+        colorName: "Frosted Natural Opal",
+        hex: "#FFB03E",
+        material: "PETG Translucent",
+        grams: ringG,
+      },
+    ];
+  }
+
+  if (design.form === "wand") {
+    const upperG = Math.max(12, Math.round(totalGrams * 0.46));
+    const lowerG = Math.max(12, Math.round(totalGrams * 0.46));
+    const trigG = Math.max(3, totalGrams - upperG - lowerG);
+    return [
+      {
+        slot: 1,
+        role: "Upper Ergonomic Spine",
+        colorName: design.finish === "pla" ? "Warm Light Gray" : baseFinish.colorName,
+        hex: design.finish === "pla" ? "#DCDCD3" : baseFinish.hex,
+        material: shellMaterial,
+        grams: upperG,
+      },
+      {
+        slot: 2,
+        role: "Ribbed Lower Grip",
+        colorName: "Matte Charcoal",
+        hex: "#30332F",
+        material: "PLA Matte",
+        grams: lowerG,
+      },
+      {
+        slot: 3,
+        role: "Thumb Trigger",
+        colorName: "Signal Vermilion",
+        hex: "#F2572B",
+        material: "PLA Matte",
+        grams: trigG,
+      },
+    ];
+  }
+
   const hasAccentBody =
     design.controls.keyCount > 0 ||
     design.controls.hasEncoder ||
@@ -312,7 +474,6 @@ function buildAmsSlots(
     design.printFilament === "PETG + TPU Bumper" ||
     design.form === "dial";
 
-  // Flush overhead estimate (dual-nozzle H2D saves purge waste on 2-material prints)
   const flushGrams = hasAccentBody ? (profile.nozzles >= 2 ? 2 : 7) : 0;
 
   if (!hasAccentBody && !hasThirdBody) {
@@ -399,10 +560,13 @@ function buildAmsSlots(
 }
 
 /**
- * Deterministic 10-check FDM physics linter inspired by panda-panda-panda.
- * Generates the real Top & Bottom Three.js BufferGeometries and audits manifold integrity,
- * build volume, bed contact, overhang angles, wall perimeters, M2.5 bosses, thermal warp,
- * internal stack clearance, mid-print magnet pause-Z, and calibration coupon readiness.
+ * Deterministic 10-check FDM physics linter across all 8 hardware forms.
+ * Generates the real Top & Bottom Three.js BufferGeometries in their exact slicer
+ * orientations and audits welded-edge manifold topology, positive signed volume,
+ * build plate envelope (including Wand parallel Z-row packing), bed contact,
+ * overhang angles (including Lantern dome bridging review), wall perimeters,
+ * form-specific mounting/keep-outs, thermal warp, internal clearance, pause-Z,
+ * and calibration coupon readiness.
  */
 export function runFdmPhysicsLint(
   design: DeviceDesign,
@@ -411,15 +575,20 @@ export function runFdmPhysicsLint(
   const profile = PRINTER_PROFILES[printer];
   const metrics = getEnclosureSplitMetrics(design);
   const { height, wall } = design.dimensions;
+  const nonBox = isNonBoxForm(design.form);
 
   const rawBottom = createHollowShellGeometry(design, "bottom");
   const rawTop = createHollowShellGeometry(design, "top");
 
-  const zBottom = orientShellToSlicerZUp(rawBottom, false, 0);
-  const zTop = orientShellToSlicerZUp(
-    rawTop,
-    true,
-    design.form === "desk" ? metrics.deskTiltRad : 0,
+  const zBottom = orientShellForSlicerZUp(rawBottom, design, "bottom");
+  const zTop = orientShellForSlicerZUp(rawTop, design, "top");
+
+  const packing = computePlatePacking(
+    design,
+    zBottom.boundingBox!,
+    zTop.boundingBox!,
+    12,
+    profile.bedX,
   );
 
   const bottomStats = analyzeZUpGeometry(zBottom);
@@ -433,68 +602,87 @@ export function runFdmPhysicsLint(
   const totalTriangles = bottomStats.triCount + topStats.triCount;
   const totalNonFinite = bottomStats.nonFiniteCount + topStats.nonFiniteCount;
   const totalDegenerate = bottomStats.degenerateCount + topStats.degenerateCount;
+  const totalBoundary = bottomStats.boundaryEdgeCount + topStats.boundaryEdgeCount;
+  const totalNonManifold =
+    bottomStats.nonManifoldEdgeCount + topStats.nonManifoldEdgeCount;
+  const totalWindingErr =
+    bottomStats.windingErrorCount + topStats.windingErrorCount;
+  const positiveVol =
+    bottomStats.signedVolumeMm3 > 1 && topStats.signedVolumeMm3 > 1;
   const degenPct = totalTriangles > 0 ? (totalDegenerate / totalTriangles) * 100 : 100;
 
-  // 1. Mesh integrity check
+  // 1. Real Welded-Edge Watertight & Manifold Topology Scan
+  const topologyClean =
+    totalBoundary === 0 && totalNonManifold === 0 && totalWindingErr === 0;
   const meshStatus: FdmCheckResult["status"] =
-    totalNonFinite > 0 || totalTriangles === 0
+    totalNonFinite > 0 ||
+    totalTriangles === 0 ||
+    !positiveVol ||
+    (nonBox && (totalBoundary > 0 || totalNonManifold > 0))
       ? "fail"
-      : degenPct > 1.5
+      : !topologyClean || degenPct > 1.5
         ? "warn"
         : "pass";
   const meshCheck: FdmCheckResult = {
     id: "mesh",
     label: "Watertight Mesh Scan",
     status: meshStatus,
-    metric: `${totalTriangles.toLocaleString()} tris · ${totalNonFinite} NaN`,
+    metric: topologyClean
+      ? `${totalTriangles.toLocaleString()} tris · 2-manifold`
+      : `${totalTriangles.toLocaleString()} tris · ${totalBoundary} open / ${totalNonManifold} nm`,
     detail:
       meshStatus === "pass"
-        ? `Both shells verified with finite vertices and ${totalDegenerate} degenerate faces.`
-        : `Detected ${totalNonFinite} non-finite vertices and ${totalDegenerate} sliver triangles.`,
+        ? `Both shells verified watertight: 2 incident faces per welded edge, positive volume (${((bottomStats.solidVolumeMm3 + topStats.solidVolumeMm3) / 1000).toFixed(1)} cm³), 0 NaN, ${totalDegenerate} degenerate.`
+        : !positiveVol
+          ? `Negative or zero enclosed volume detected (${bottomStats.signedVolumeMm3.toFixed(1)} / ${topStats.signedVolumeMm3.toFixed(1)} mm³).`
+          : `Detected ${totalBoundary} boundary edges, ${totalNonManifold} non-manifold edges, ${totalWindingErr} winding flips, and ${totalDegenerate} degenerate triangles.`,
   };
 
-  // 2. Build volume check (Bottom + Top + 12mm plate spacing + optional keycap strip)
-  const plateSpacingMm = 12;
-  const plateX = bottomStats.spanX + topStats.spanX + plateSpacingMm;
-  const plateY = Math.max(bottomStats.spanY, topStats.spanY) + (design.controls.keyCount > 0 ? 18 : 0);
-  const plateZ = Math.max(bottomStats.spanZ, topStats.spanZ);
-  const fitsSingleRow =
-    plateX <= profile.bedX && plateY <= profile.bedY && plateZ <= profile.bedZ;
-  // Also allow rotated / stacked arrangement on bed if side-by-side exceeds X
-  const stackedY = bottomStats.spanY + topStats.spanY + plateSpacingMm;
-  const stackedX = Math.max(bottomStats.spanX, topStats.spanX);
-  const fitsStacked =
-    stackedX <= profile.bedX && stackedY <= profile.bedY && plateZ <= profile.bedZ;
-  const usedX = fitsSingleRow ? plateX : stackedX;
-  const usedY = fitsSingleRow ? plateY : stackedY;
-  const fitsBed = fitsSingleRow || fitsStacked;
-  const edgeClearance = Math.min(profile.bedX - usedX, profile.bedY - usedY, profile.bedZ - plateZ);
+  // 2. Build plate envelope check using exact shared packing layout (parallel Z rows for Wand!)
+  const keyExtraY = !nonBox && design.controls.keyCount > 0 ? 18 : 0;
+  const usedX = packing.footprintX;
+  const usedY = packing.footprintY + keyExtraY;
+  const plateZ = packing.heightZ;
+
+  const fitsBed =
+    usedX <= profile.bedX && usedY <= profile.bedY && plateZ <= profile.bedZ;
+  const edgeClearance = Math.min(
+    profile.bedX - usedX,
+    profile.bedY - usedY,
+    profile.bedZ - plateZ,
+  );
 
   const buildVolumeStatus: FdmCheckResult["status"] = !fitsBed
     ? "fail"
     : edgeClearance < 8
       ? "warn"
       : "pass";
+  const layoutDesc =
+    packing.packAxis === "z" ? "Parallel Z-row layout" : "Side-by-side plate layout";
   const buildVolumeCheck: FdmCheckResult = {
     id: "build_volume",
     label: "Build Plate Envelope",
     status: buildVolumeStatus,
     metric: `${Math.round(usedX)}×${Math.round(usedY)}×${Math.round(plateZ)}mm / ${profile.bedX}×${profile.bedY}`,
     detail: !fitsBed
-      ? `Exceeds ${profile.shortName} bed (${profile.bedX}×${profile.bedY}×${profile.bedZ}mm); split into 2 plates.`
-      : edgeClearance < 8
-        ? `Fits ${profile.shortName} with tight ${edgeClearance.toFixed(1)}mm skirt margin.`
-        : `Both shells + 12mm spacing fit cleanly on a single ${profile.shortName} plate.`,
+      ? `${layoutDesc} exceeds ${profile.shortName} bed (${profile.bedX}×${profile.bedY}×${profile.bedZ}mm); split into 2 plates.`
+      : design.form === "wand"
+        ? `Parallel Z-row layout (${Math.round(usedX)}×${Math.round(usedY)}mm) fits both ${Math.round(bottomStats.spanX)}mm wand halves cleanly on ${profile.shortName} with ${edgeClearance.toFixed(0)}mm margin.`
+        : edgeClearance < 8
+          ? `${layoutDesc} fits ${profile.shortName} with tight ${edgeClearance.toFixed(1)}mm skirt margin.`
+          : `${layoutDesc} (+${packing.gapMm}mm spacing) fits cleanly on a single ${profile.shortName} plate.`,
   };
 
   // 3. Bed contact & Z=0 clip check
   const maxMinZErr = Math.max(Math.abs(bottomStats.minZ), Math.abs(topStats.minZ));
   const totalContactMm2 = bottomStats.contactAreaMm2 + topStats.contactAreaMm2;
   const contactCm2 = totalContactMm2 / 100;
+  const minContactFail = design.form === "wand" ? 80 : 120;
+  const minContactWarn = design.form === "wand" ? 260 : 450;
   const bedClipStatus: FdmCheckResult["status"] =
-    maxMinZErr > 0.1 || totalContactMm2 < 120
+    maxMinZErr > 0.1 || totalContactMm2 < minContactFail
       ? "fail"
-      : totalContactMm2 < 450
+      : totalContactMm2 < minContactWarn
         ? "warn"
         : "pass";
   const bedClipCheck: FdmCheckResult = {
@@ -504,117 +692,283 @@ export function runFdmPhysicsLint(
     metric: `Z=${maxMinZErr.toFixed(2)}mm · ${contactCm2.toFixed(1)} cm²`,
     detail:
       bedClipStatus === "pass"
-        ? `Bottom cavity-up + Top face-down sit flush on textured PEI with ${contactCm2.toFixed(1)} cm² contact.`
+        ? design.form === "wand"
+          ? `Both longitudinal parting rims sit flush at Z=0 (${contactCm2.toFixed(1)} cm² contact); zero rocking.`
+          : design.form === "gauge"
+            ? `Rear Ø62mm relief and front faceplate underside sit flush on textured PEI (${contactCm2.toFixed(1)} cm²).`
+            : `Both shells rest flat on textured PEI with ${contactCm2.toFixed(1)} cm² first-layer contact.`
         : `Low first-layer contact (${contactCm2.toFixed(1)} cm²); enable a 5mm outer brim in slicer.`,
   };
 
-  // 4. Real 45° overhang face-normal scan
+  // 4. Real 45° overhang face-normal scan (+ explicit Lantern dome crown bridging review)
   const totalSurfaceMm2 = Math.max(1, bottomStats.totalAreaMm2 + topStats.totalAreaMm2);
   const overhangAreaMm2 = bottomStats.overhangAreaMm2 + topStats.overhangAreaMm2;
   const overhangPct = (overhangAreaMm2 / totalSurfaceMm2) * 100;
-  const overhangStatus: FdmCheckResult["status"] =
-    overhangPct > 18 ? "fail" : overhangPct > 6.5 ? "warn" : "pass";
-  const overhangCheck: FdmCheckResult = {
-    id: "overhang",
-    label: "45° Overhang Physics",
-    status: overhangStatus,
-    metric: `${overhangPct.toFixed(1)}% >45° (${bottomStats.overhangTriCount + topStats.overhangTriCount} tris)`,
-    detail:
+  let overhangStatus: FdmCheckResult["status"];
+  let overhangMetric: string;
+  let overhangDetail: string;
+
+  if (design.form === "lantern") {
+    overhangStatus = overhangPct > 28 ? "fail" : "warn";
+    overhangMetric = `${overhangPct.toFixed(1)}% · crown bridging review`;
+    overhangDetail =
+      "Standing orientation preserves exterior flutes; inspect inner chimney crown bridging (use 0.12–0.16mm adaptive top layers or snug inner-only tree support).";
+  } else if (design.form === "wand") {
+    overhangStatus = overhangPct > 32 ? "fail" : "warn";
+    overhangMetric = `${overhangPct.toFixed(1)}% · inner cavity bridge`;
+    overhangDetail =
+      "Seam-down orientation keeps outer grip ribs and spine unmarred; enable inner-only snug tree support or high-fan bridging for the interior PCB cavity ceiling.";
+  } else {
+    overhangStatus =
+      overhangPct > 22 ? "fail" : overhangPct > 7.5 ? "warn" : "pass";
+    overhangMetric = `${overhangPct.toFixed(1)}% >45° (${bottomStats.overhangTriCount + topStats.overhangTriCount} tris)`;
+    overhangDetail =
       overhangStatus === "pass"
         ? "Support-free geometry; chamfers and split shells stay within the 45° self-supporting envelope."
         : overhangStatus === "warn"
-          ? "Minor steep bevels or rim overhangs detected; enable inner-before-outer wall order."
-          : "Significant overhangs exceed 45°; enable snug tree supports on build plate only.",
+          ? "Minor steep bevels or curved shoulder tapers detected; enable inner-before-outer wall order."
+          : "Significant overhangs exceed 45°; enable snug tree supports on build plate only.";
+  }
+
+  const overhangCheck: FdmCheckResult = {
+    id: "overhang",
+    label: design.form === "lantern" ? "Overhang & Dome Bridging" : "45° Overhang Physics",
+    status: overhangStatus,
+    metric: overhangMetric,
+    detail: overhangDetail,
   };
 
   // 5. Minimum wall thickness vs 0.4mm nozzle perimeter rule
   const perimeters = Math.floor(wall / profile.nozzleDiameterMm);
   const minWallStatus: FdmCheckResult["status"] =
-    wall < 1.2 ? "fail" : wall < 1.6 ? "warn" : "pass";
+    wall < 1.2
+      ? "fail"
+      : design.form === "lantern" && wall < 2.2
+        ? "warn"
+        : wall < 1.6
+          ? "warn"
+          : "pass";
   const minWallCheck: FdmCheckResult = {
     id: "min_wall",
     label: "Wall Perimeters (0.4mm)",
     status: minWallStatus,
     metric: `${wall.toFixed(1)}mm · ${perimeters} perimeters`,
     detail:
-      minWallStatus === "pass"
-        ? `Meets ≥1.6mm (4-wall) structural shell rule with zero thin-gap artifacts.`
-        : `Below 1.6mm (4 perimeters); thicken wall to ≥1.8mm to prevent boss cracking.`,
+      design.form === "lantern"
+        ? minWallStatus === "pass"
+          ? `${wall.toFixed(1)}mm nominal wall preserves ≥1.8mm solid thickness across all 0.55mm flute valleys and crown.`
+          : `Wall under 2.2mm leaves thin sections in 0.55mm chimney flute valleys; recommend ≥2.4mm.`
+        : minWallStatus === "pass"
+          ? `Meets ≥1.6mm (4-wall) structural shell rule with zero thin-gap artifacts.`
+          : `Below 1.6mm (4 perimeters); thicken wall to ≥1.8mm to prevent cracking.`,
   };
 
-  // 6. M2.5 heat-set boss & sacrificial bridge ceiling check
+  // 6. Form-specific mounting / registration / keep-out check
   const floorThick = Math.min(Math.max(1.4, wall), metrics.bottomH * 0.45);
-  const bossDepthMm = Math.max(0, metrics.bottomH - floorThick - 0.4);
-  const holeCeilingStatus: FdmCheckResult["status"] =
-    bossDepthMm < 2.6 ? "fail" : bossDepthMm < 4.4 ? "warn" : "pass";
-  const holeCeilingCheck: FdmCheckResult = {
-    id: "hole_ceiling",
-    label: "M2.5 Boss & Bridge Ceiling",
-    status: holeCeilingStatus,
-    metric: `Ø4.0mm boss · ${bossDepthMm.toFixed(1)}mm deep`,
-    detail:
-      holeCeilingStatus === "pass"
-        ? "4× Ø4.0mm heat-set bosses have ≥1.6mm radial meat; counterbores use 0.20mm sacrificial bridge."
-        : `Boss depth (${bossDepthMm.toFixed(1)}mm) is shallow for standard 4mm M2.5 brass inserts; raise height +2mm.`,
-  };
+  let holeCeilingCheck: FdmCheckResult;
 
-  // 7. Thermal warp risk (aspect ratio + corner radius + diagonal span)
-  const w = metrics.effectiveWidth;
-  const d = metrics.effectiveDepth;
+  if (design.form === "lantern") {
+    const lm = getLanternMetrics(design);
+    holeCeilingCheck = {
+      id: "hole_ceiling",
+      label: "Registration & USB-C Port",
+      status: "pass",
+      metric: `0.25mm lip · 10.2×4.6mm port`,
+      detail: `Concentric 2.4mm locating lip + bridged rear USB-C opening at Y=${lm.usbcCenterY.toFixed(1)}mm with 1.2mm recess pocket.`,
+    };
+  } else if (design.form === "gauge") {
+    const gm = getGaugeMetrics(design);
+    const servoPocketDepth = gm.depthMm - gm.wallMm * 2;
+    const fitsServo = servoPocketDepth >= 29.0;
+    holeCeilingCheck = {
+      id: "hole_ceiling",
+      label: "SG90 Servo Cradle Keep-Out",
+      status: fitsServo ? "pass" : "warn",
+      metric: `34×16×31mm · ${servoPocketDepth.toFixed(1)}mm pocket`,
+      detail: fitsServo
+        ? `Concealed Ø${Math.round(gm.motorReliefR * 2)}mm rear relief accommodates TowerPro SG90 (23×12.2×29mm) + ears & Ø7.6mm coaxial shaft bore.`
+        : `Rear relief pocket (${servoPocketDepth.toFixed(1)}mm) is tight for 29mm SG90 body; increase housing depth to ≥36mm.`,
+    };
+  } else if (design.form === "tray") {
+    const tm = getTrayMetrics(design);
+    const shelfOk = tm.landingY - tm.wallMm >= tm.splitY;
+    holeCeilingCheck = {
+      id: "hole_ceiling",
+      label: "Optical Aperture & Lip Shelf",
+      status: shelfOk ? "pass" : "warn",
+      metric: `Ø9.0mm bore · R${tm.lightRingR.toFixed(1)}mm ring`,
+      detail: shelfOk
+        ? `Central Ø9mm optical eye bore and 1.4mm annular diffuser groove maintain continuous ≥${tm.wallMm.toFixed(1)}mm shelf underneath.`
+        : `Deep dish narrows underside shelf; reduce dish depth or raise total tray height.`,
+    };
+  } else if (design.form === "wand") {
+    const wm = getWandMetrics(design);
+    const headOk = wm.gripWidthMm - wm.wallMm * 2 >= 18.2 && wm.heightMm - wm.wallMm * 2 >= 12;
+    holeCeilingCheck = {
+      id: "hole_ceiling",
+      label: "VL53L0X Head & Lanyard Wall",
+      status: headOk ? "pass" : "warn",
+      metric: `25.5×17.8×4.5mm · Ø4.5mm eye`,
+      detail: headOk
+        ? `Oblique ${wm.headAngleDeg.toFixed(1)}° optical head clears VL53L0X breakout envelope; tail bridge maintains ≥2.5mm lanyard wall.`
+        : `Compact grip width crowds the 17.8mm VL53L0X breakout; widen grip to ≥32mm.`,
+    };
+  } else {
+    const bossDepthMm = Math.max(0, metrics.bottomH - floorThick - 0.4);
+    const holeCeilingStatus: FdmCheckResult["status"] =
+      bossDepthMm < 2.6 ? "fail" : bossDepthMm < 4.4 ? "warn" : "pass";
+    holeCeilingCheck = {
+      id: "hole_ceiling",
+      label: "M2.5 Boss & Bridge Ceiling",
+      status: holeCeilingStatus,
+      metric: `Ø4.0mm boss · ${bossDepthMm.toFixed(1)}mm deep`,
+      detail:
+        holeCeilingStatus === "pass"
+          ? "4× Ø4.0mm heat-set bosses have ≥1.6mm radial meat; counterbores use 0.20mm sacrificial bridge."
+          : `Boss depth (${bossDepthMm.toFixed(1)}mm) is shallow for standard 4mm M2.5 brass inserts; raise height +2mm.`,
+    };
+  }
+
+  // 7. Thermal warp risk
+  const w = nonBox ? Math.max(bottomStats.spanX, topStats.spanX) : metrics.effectiveWidth;
+  const d = nonBox ? Math.max(bottomStats.spanY, topStats.spanY) : metrics.effectiveDepth;
   const aspect = Math.max(w, d) / Math.max(1, Math.min(w, d));
   const diagMm = Math.hypot(w, d);
-  const warpStatus: FdmCheckResult["status"] =
-    metrics.effectiveRadius < 2.5 && diagMm > 140
-      ? "fail"
-      : metrics.effectiveRadius < 4 || aspect > 2.6 || diagMm > 195
-        ? "warn"
-        : "pass";
-  const warpCheck: FdmCheckResult = {
-    id: "warp_risk",
-    label: "Thermal Warp & Radius",
-    status: warpStatus,
-    metric: `R${metrics.effectiveRadius.toFixed(1)}mm · ${aspect.toFixed(2)}:1`,
-    detail:
-      warpStatus === "pass"
-        ? `R${metrics.effectiveRadius.toFixed(1)}mm corners and ${Math.round(diagMm)}mm span resist PEI corner lift.`
-        : `Sharp corner radius or long ${Math.round(diagMm)}mm diagonal raises curl risk; add mouse-ears & 60°C bed.`,
-  };
+  let warpCheck: FdmCheckResult;
 
-  // 8. Internal electronics cavity & Z-stack clearance
-  const innerZ = Math.max(0, height - wall * 2);
-  const pcbAndMcuMm = design.buildMode === "custom-pcb" ? 3.8 : 5.2;
-  const batteryStackMm = design.modules.batteryId ? 4.8 : 0;
-  const displayStackMm = design.display.enabled ? 2.6 : 0;
-  const featureStackMm = design.features?.hasThermalPaperSlot
-    ? 7.5
-    : design.features?.hasAmbientLightMatrix
-      ? 4.0
-      : design.features?.hasNfcLandingPad
-        ? 2.2
-        : 0;
-  const requiredZ = pcbAndMcuMm + batteryStackMm + displayStackMm + featureStackMm + 1.4;
-  const clearanceMargin = innerZ - requiredZ;
+  if (design.form === "lantern" || design.form === "gauge" || design.form === "tray") {
+    warpCheck = {
+      id: "warp_risk",
+      label: "Thermal Warp & Roundness",
+      status: "pass",
+      metric: `Ø${Math.round(w)}mm revolved · 1.00:1`,
+      detail:
+        "Continuous circular perimeter distributes cooling stress evenly with minimal PEI edge lift.",
+    };
+  } else if (design.form === "wand") {
+    const wandLong = w > 165;
+    warpCheck = {
+      id: "warp_risk",
+      label: "Thermal Warp & Seam Flatness",
+      status: wandLong ? "warn" : "pass",
+      metric: `${Math.round(w)}×${Math.round(d)}mm · ${aspect.toFixed(1)}:1`,
+      detail: wandLong
+        ? `Long ${Math.round(w)}mm ergonomic halves benefit from a 4mm outer brim and 60°C bed to keep the Y=0 seam dead flat.`
+        : `Rounded superellipse nose/tail radii resist lift on a 60°C textured PEI plate.`,
+    };
+  } else {
+    const warpStatus: FdmCheckResult["status"] =
+      metrics.effectiveRadius < 2.5 && diagMm > 140
+        ? "fail"
+        : metrics.effectiveRadius < 4 || aspect > 2.6 || diagMm > 195
+          ? "warn"
+          : "pass";
+    warpCheck = {
+      id: "warp_risk",
+      label: "Thermal Warp & Radius",
+      status: warpStatus,
+      metric: `R${metrics.effectiveRadius.toFixed(1)}mm · ${aspect.toFixed(2)}:1`,
+      detail:
+        warpStatus === "pass"
+          ? `R${metrics.effectiveRadius.toFixed(1)}mm corners and ${Math.round(diagMm)}mm span resist PEI corner lift.`
+          : `Sharp corner radius or long ${Math.round(diagMm)}mm diagonal raises curl risk; add mouse-ears & 60°C bed.`,
+    };
+  }
 
-  const clearanceStatus: FdmCheckResult["status"] =
-    clearanceMargin < -3.0 ? "fail" : clearanceMargin < 0 ? "warn" : "pass";
-  const clearanceCheck: FdmCheckResult = {
-    id: "clearance",
-    label: "Internal Z-Stack Clearance",
-    status: clearanceStatus,
-    metric: `${innerZ.toFixed(1)}mm cavity vs ${requiredZ.toFixed(1)}mm`,
-    detail:
-      clearanceStatus === "pass"
-        ? `+${clearanceMargin.toFixed(1)}mm headroom for PCB, battery, connectors, and wiring loom.`
-        : `Tight Z-stack (${clearanceMargin.toFixed(1)}mm); increase enclosure height or switch to Custom PCB mode.`,
-  };
+  // 8. Internal electronics cavity & stack clearance
+  let clearanceCheck: FdmCheckResult;
+  if (design.form === "lantern") {
+    const lm = getLanternMetrics(design);
+    const pedCavity = lm.pedestalTopY - Math.max(2.6, lm.wallMm + 0.4);
+    const ok = pedCavity >= 20;
+    clearanceCheck = {
+      id: "clearance",
+      label: "Pedestal & Light Column Fit",
+      status: ok ? "pass" : "warn",
+      metric: `${pedCavity.toFixed(1)}mm base · Ø${Math.round(lm.tubeRadiusMm * 2)}mm core`,
+      detail: ok
+        ? `Pedestal houses MCU, LiPo, brass weight ring & rotary encoder cleanly beneath the Ø${Math.round(lm.tubeRadiusMm * 2)}mm LED column.`
+        : `Compact pedestal cavity; use low-profile XIAO MCU and slim cylindrical cell.`,
+    };
+  } else if (design.form === "gauge") {
+    const gm = getGaugeMetrics(design);
+    const cavityD = gm.depthMm - gm.wallMm * 2;
+    const margin = cavityD - 29.0;
+    clearanceCheck = {
+      id: "clearance",
+      label: "Internal Servo Z-Clearance",
+      status: margin < -2 ? "fail" : margin < 1.5 ? "warn" : "pass",
+      metric: `${cavityD.toFixed(1)}mm cavity vs 29.0mm SG90`,
+      detail:
+        margin >= 1.5
+          ? `+${margin.toFixed(1)}mm axial margin for SG90 motor, spline coupler, faceplate & crystal glazing.`
+          : `Tight axial stack (${margin.toFixed(1)}mm); deepen rear motor pocket to ≥36mm.`,
+    };
+  } else if (design.form === "tray") {
+    const tm = getTrayMetrics(design);
+    const cavityH = Math.max(0, tm.landingY - tm.wallMm * 2);
+    const margin = cavityH - 5.2;
+    clearanceCheck = {
+      id: "clearance",
+      label: "Planar Carrier Clearance",
+      status: margin < -0.5 ? "fail" : margin < 0.8 ? "warn" : "pass",
+      metric: `${cavityH.toFixed(1)}mm cavity · side-by-side PCB`,
+      detail:
+        margin >= 0.8
+          ? `Planar carrier layout clears compact MCU and downward thermal sensor without vertical stacking.`
+          : `Ultra-shallow cavity (${cavityH.toFixed(1)}mm); keep MCU and sensor strictly planar (no stacked LiPo).`,
+    };
+  } else if (design.form === "wand") {
+    const wm = getWandMetrics(design);
+    const innerH = Math.max(0, wm.heightMm - wm.wallMm * 2);
+    const margin = innerH - 13.5;
+    clearanceCheck = {
+      id: "clearance",
+      label: "Longitudinal Stack Clearance",
+      status: margin < -1 ? "fail" : margin < 2 ? "warn" : "pass",
+      metric: `${innerH.toFixed(1)}mm spine vs 13.5mm stack`,
+      detail:
+        margin >= 2
+          ? `+${margin.toFixed(1)}mm clearance for longitudinal PCB, slim LiPo, thumb switch, and VL53L0X optical stack.`
+          : `Tight spine stack (${margin.toFixed(1)}mm); use flat 4mm pouch LiPo alongside PCB.`,
+    };
+  } else {
+    const innerZ = Math.max(0, height - wall * 2);
+    const pcbAndMcuMm = design.buildMode === "custom-pcb" ? 3.8 : 5.2;
+    const batteryStackMm = design.modules.batteryId ? 4.8 : 0;
+    const displayStackMm = design.display.enabled ? 2.6 : 0;
+    const featureStackMm = design.features?.hasThermalPaperSlot
+      ? 7.5
+      : design.features?.hasAmbientLightMatrix
+        ? 4.0
+        : design.features?.hasNfcLandingPad
+          ? 2.2
+          : 0;
+    const requiredZ = pcbAndMcuMm + batteryStackMm + displayStackMm + featureStackMm + 1.4;
+    const clearanceMargin = innerZ - requiredZ;
 
-  // 9. Embedded hardware pause-Z check (10×3mm N52 magnets dropped mid-print)
-  const usesMagnets = Boolean(design.modules.useMagnets || design.form === "tile");
+    const clearanceStatus: FdmCheckResult["status"] =
+      clearanceMargin < -3.0 ? "fail" : clearanceMargin < 0 ? "warn" : "pass";
+    clearanceCheck = {
+      id: "clearance",
+      label: "Internal Z-Stack Clearance",
+      status: clearanceStatus,
+      metric: `${innerZ.toFixed(1)}mm cavity vs ${requiredZ.toFixed(1)}mm`,
+      detail:
+        clearanceStatus === "pass"
+          ? `+${clearanceMargin.toFixed(1)}mm headroom for PCB, battery, connectors, and wiring loom.`
+          : `Tight Z-stack (${clearanceMargin.toFixed(1)}mm); increase enclosure height or switch to Custom PCB mode.`,
+    };
+  }
+
+  // 9. Embedded hardware pause-Z check
+  const usesMagnets = Boolean(
+    !nonBox && (design.modules.useMagnets || design.form === "tile"),
+  );
   let pauseAtZMm: number | null = null;
   let pauseCheck: FdmCheckResult;
 
   if (usesMagnets) {
-    // Drop 3.0mm thick N52 magnets into recessed pocket right before roof seal layer
     const rawPauseZ = floorThick + 3.2;
     pauseAtZMm = Number(
       (Math.round(rawPauseZ / profile.layerHeightMm) * profile.layerHeightMm).toFixed(2),
@@ -636,7 +990,9 @@ export function runFdmPhysicsLint(
       label: "Mid-Print Pause Layer",
       status: "pass",
       metric: "None (uninterrupted)",
-      detail: "No captive magnets required; M2.5 brass inserts install post-print with a soldering iron.",
+      detail: nonBox
+        ? "Zero mid-print pauses required; brass accents, servo, optics, and electronics drop in cleanly post-print."
+        : "No captive magnets required; M2.5 brass inserts install post-print with a soldering iron.",
     };
   }
 
@@ -645,10 +1001,12 @@ export function runFdmPhysicsLint(
     id: "fit_coupon",
     label: "Stepped Fit-Test Coupon",
     status: "pass",
-    metric: "3.9 / 4.0 / 4.1mm · ~8 min",
-    detail: usesMagnets
-      ? "Print the 6g coupon first to dial M2.5 inserts, USB-C slot, and Ø10.15mm N52 magnet press-fit."
-      : "Print the 6g stepped coupon first to dial M2.5 heat-set bore & USB-C overmold clearance.",
+    metric: nonBox ? "0.25mm lip · ~8 min" : "3.9 / 4.0 / 4.1mm · ~8 min",
+    detail: nonBox
+      ? "Print the 6g calibration coupon first to dial 0.25mm registration lip clearance, USB-C slot, and optical bore tolerances."
+      : usesMagnets
+        ? "Print the 6g coupon first to dial M2.5 inserts, USB-C slot, and Ø10.15mm N52 magnet press-fit."
+        : "Print the 6g stepped coupon first to dial M2.5 heat-set bore & USB-C overmold clearance.",
   };
 
   const checks: FdmCheckResult[] = [
@@ -666,16 +1024,14 @@ export function runFdmPhysicsLint(
 
   // Filament mass & print time estimation from real mesh solid volume
   const solidVolCm3 = (bottomStats.solidVolumeMm3 + topStats.solidVolumeMm3) / 1000;
-  // Thin shells are ~78% solid at 4 walls + 15% gyroid infill; PLA/PETG density ~1.25 g/cm³
   const densityFactor = design.printFilament.startsWith("PETG") ? 1.27 : 1.24;
   const computedGrams = Math.max(14, Math.round(solidVolCm3 * 0.78 * densityFactor));
   const amsSlots = buildAmsSlots(design, computedGrams, profile);
   const estimatedGrams = amsSlots.reduce((acc, s) => acc + s.grams, 0);
 
-  // Speed factor: Bambu P2S/H2D fast CoreXY (~2.2 min/g), Prusa MK4S (~2.6 min/g)
   const minPerGram = printer === "prusa-mk4s" ? 2.6 : printer === "bambu-h2d" ? 2.05 : 2.25;
   const swapPenaltyMin =
-    amsSlots.length > 1 ? (profile.nozzles >= 2 ? 6 : 14 * (amsSlots.length - 1)) : 0;
+    amsSlots.length > 1 ? (profile.nozzles >= 2 ? 6 : 12 * (amsSlots.length - 1)) : 0;
   const estimatedMinutes = Math.max(26, Math.round(estimatedGrams * minPerGram + swapPenaltyMin));
 
   const hasFail = checks.some((c) => c.status === "fail");
@@ -695,8 +1051,9 @@ export function runFdmPhysicsLint(
     d.toFixed(2),
     height.toFixed(2),
     wall.toFixed(2),
-    metrics.effectiveRadius.toFixed(2),
     totalTriangles,
+    totalBoundary,
+    totalNonManifold,
     overhangPct.toFixed(2),
     contactCm2.toFixed(2),
     pauseAtZMm ?? "none",

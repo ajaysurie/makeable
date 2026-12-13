@@ -25,6 +25,8 @@ import {
   getEnclosureSplitMetrics,
   MM_TO_WORLD,
 } from "@/lib/cad/enclosureGeometry";
+import { isNonBoxForm } from "@/lib/cad/nonBoxGeometry";
+import { NonBoxModels } from "@/components/studio/NonBoxModels";
 
 export type MeshPartId = CatalogComponent["meshPartId"];
 export type DimensionDragKey = "width" | "depth" | "height" | "radius" | "wall" | null;
@@ -43,6 +45,7 @@ export interface HardwareModelProps {
   onSelectPart?: (part: MeshPartId | null) => void;
   onTurnEncoder?: (deltaSteps: number) => void;
   onPressKey?: (keyIndex: number) => void;
+  onSimPatch?: (patch: Partial<DeviceSimulationState>) => void;
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
 }
@@ -84,6 +87,9 @@ const DEFAULT_PART_NAMES: Record<MeshPartId, string> = {
   inserts: "M2.5 BRASS INSERTS",
   magnets: "N52 MAGNETS",
   switch: "LOW-PROFILE SWITCHES",
+  servo: "SG90 MICRO SERVO",
+  optics: "TOF OPTICAL HEAD",
+  "light-ring": "ANNULAR LIGHT RING",
 };
 
 function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
@@ -647,7 +653,30 @@ function LiveDimensionCallout({
   );
 }
 
-export function HardwareModel({
+export function HardwareModel(props: HardwareModelProps) {
+  if (isNonBoxForm(props.design.form)) {
+    return (
+      <NonBoxModels
+        design={props.design}
+        sim={props.sim}
+        explode={props.explode}
+        cameraPreset={props.cameraPreset}
+        printBedMode={props.printBedMode}
+        hoveredPart={props.hoveredPart}
+        selectedPart={props.selectedPart}
+        partLabels={props.partLabels}
+        onHoverPart={props.onHoverPart}
+        onSelectPart={props.onSelectPart}
+        onSimPatch={props.onSimPatch}
+        onInteractionStart={props.onInteractionStart}
+        onInteractionEnd={props.onInteractionEnd}
+      />
+    );
+  }
+  return <ClassicBoxHardwareModel {...props} />;
+}
+
+function ClassicBoxHardwareModel({
   design,
   sim,
   explode,
@@ -782,6 +811,51 @@ export function HardwareModel({
       keycapGeo?.dispose();
     };
   }, [keycapGeo]);
+
+  const kidBumperGeo = useMemo(() => {
+    if (!design.features?.hasKidBumper) return null;
+    const m = getEnclosureSplitMetrics(design);
+    const outer = createRoundedRectShape(
+      m.effectiveWidth + 5.6,
+      m.effectiveDepth + 5.6,
+      m.effectiveRadius + 2.6,
+    );
+    const innerShape = createRoundedRectShape(
+      Math.max(6, m.effectiveWidth - 0.6),
+      Math.max(6, m.effectiveDepth - 0.6),
+      Math.max(0.8, m.effectiveRadius - 0.3),
+    );
+    outer.holes.push(new THREE.Path(innerShape.getPoints(36)));
+    const geo = new THREE.ExtrudeGeometry(outer, {
+      depth: Math.max(4.5, m.bottomH * 0.72),
+      bevelEnabled: true,
+      bevelThickness: 1.4,
+      bevelSize: 1.2,
+      bevelSegments: 3,
+      curveSegments: 28,
+    });
+    geo.rotateX(-Math.PI / 2);
+    geo.computeBoundingBox();
+    if (geo.boundingBox) {
+      geo.translate(0, -geo.boundingBox.min.y, 0);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }, [
+    design.features?.hasKidBumper,
+    design.form,
+    design.dimensions.width,
+    design.dimensions.depth,
+    design.dimensions.height,
+    design.dimensions.radius,
+    design.dimensions.wall,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      kidBumperGeo?.dispose();
+    };
+  }, [kidBumperGeo]);
 
   // Engraved silkscreen badge texture
   const badgeTexture = useMemo(
@@ -1133,10 +1207,13 @@ export function HardwareModel({
       case "mcu":
       case "sensor":
       case "audio":
+      case "servo":
         return 0.22 + ex * 0.38;
       case "switch":
         return 0.28 + ex * 0.56;
       case "display":
+      case "optics":
+      case "light-ring":
         return base + ex * 0.76;
       case "encoder":
       case "keys":
@@ -1342,6 +1419,44 @@ export function HardwareModel({
             <mesh position={[0.002, 0, 0]}>
               <boxGeometry args={[0.004, 0.0035, 0.042]} />
               <meshStandardMaterial color="#3A3D3B" roughness={0.58} />
+            </mesh>
+          </group>
+        )}
+
+        {/* Soft protective matte TPU bumper ring when hasKidBumper twist is active */}
+        {showElectronics && kidBumperGeo && (
+          <mesh
+            geometry={kidBumperGeo}
+            scale={MM_TO_WORLD}
+            position={[0, 0.006, 0]}
+            castShadow
+            receiveShadow
+          >
+            <meshPhysicalMaterial
+              color="#343734"
+              roughness={0.86}
+              metalness={0.0}
+              clearcoat={0.04}
+            />
+          </mesh>
+        )}
+
+        {/* Discreet machined brass keyhole wall-mount bracket when wallMounted twist is active */}
+        {showElectronics && design.features?.wallMounted && (
+          <group
+            position={[
+              0,
+              (layout.bottomH * 0.55) * MM_TO_WORLD,
+              -(layout.d * 0.5 + 0.8) * MM_TO_WORLD,
+            ]}
+          >
+            <mesh castShadow>
+              <boxGeometry args={[0.24, 0.14, 0.02]} />
+              <meshStandardMaterial color="#BA9257" metalness={0.86} roughness={0.32} />
+            </mesh>
+            <mesh position={[0, 0.02, -0.011]} rotation={[Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[0.028, 20]} />
+              <meshStandardMaterial color="#1A1B19" roughness={0.92} />
             </mesh>
           </group>
         )}

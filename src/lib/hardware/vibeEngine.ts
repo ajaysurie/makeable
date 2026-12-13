@@ -1,5 +1,5 @@
 import { buildShoppingSlotsForDesign } from "@/data/capabilities";
-import { DEFAULT_DESIGN, STARTER_PRESETS } from "@/data/presets";
+import { DEFAULT_DESIGN, getPresetById } from "@/data/presets";
 import { generateFirmwareForDesign } from "@/lib/hardware/bomEngine";
 import type {
   BuildDepth,
@@ -9,6 +9,7 @@ import type {
   FormFactorId,
   LivingPlace,
   MaterialId,
+  ObjectWorld,
   ProductBrief,
   RadioProfile,
   SparkVibeLevel,
@@ -163,21 +164,48 @@ function slugify(name: string): string {
 
 function inferCapabilityIdsFromDesign(design: DeviceDesign): string[] {
   const caps = new Set<string>(design.productBrief?.capabilityIds ?? []);
-  if (design.features?.hasThermalPaperSlot) caps.add("thermal-printer");
+  if (
+    design.features?.hasThermalPaperSlot ||
+    design.modules.displayId === "thermal-printer-58mm"
+  ) {
+    caps.add("thermal-printer");
+  }
   if (design.features?.hasNfcLandingPad || design.modules.sensorIds.includes("ntag215-pack")) {
     caps.add("nfc-tokens");
   }
-  if (design.features?.hasAmbientLightMatrix || design.modules.sensorIds.includes("neopixel-jewel")) {
+  if (
+    design.features?.hasAmbientLightMatrix ||
+    design.features?.hasFlutedChimney ||
+    design.features?.hasThermalRing ||
+    design.modules.sensorIds.includes("neopixel-jewel") ||
+    design.modules.sensorIds.includes("neopixel-stick-8") ||
+    design.modules.sensorIds.includes("neopixel-ring-24")
+  ) {
     caps.add("ambient-glow");
   }
-  if (design.features?.hasAntenna) caps.add("lora-offgrid");
+  if (design.features?.hasAntenna || design.modules.sensorIds.includes("lora-915-radio")) {
+    caps.add("lora-offgrid");
+  }
+  if (design.modules.sensorIds.includes("mmwave-24ghz-radar")) {
+    caps.add("mmwave-radar");
+  }
+  if (design.modules.sensorIds.includes("mlx90614-ir-temp")) {
+    caps.add("thermal-ir");
+  }
   if (design.display.enabled && design.display.tech === "eink") caps.add("epaper-ink");
   if (design.controls.hasEncoder) caps.add("rotary-ring");
   if (design.modules.audioId === "max98357a-speaker") caps.add("i2s-voice");
   if (design.modules.audioId === "drv2605l-haptic") caps.add("haptic-clicks");
   if (design.modules.sensorIds.includes("bme680")) caps.add("air-atmosphere");
-  if (design.modules.sensorIds.includes("vl53l0x")) caps.add("tof-laser");
-  if (design.modules.sensorIds.includes("lsm303agr")) caps.add("imu-compass");
+  if (design.features?.hasOpticalHead || design.modules.sensorIds.includes("vl53l0x")) {
+    caps.add("tof-laser");
+  }
+  if (
+    design.modules.sensorIds.includes("lsm303agr") ||
+    design.modules.sensorIds.includes("mpu6050-imu")
+  ) {
+    caps.add("imu-compass");
+  }
   if (design.modules.computeId === "feather-rp2040") caps.add("offline-hermit");
   return Array.from(caps);
 }
@@ -209,7 +237,15 @@ export function ensureProductBrief(
     overrides?.howItWorks ??
     existing?.howItWorks ??
     [
-      design.features?.hasThermalPaperSlot
+      design.features?.hasFlutedChimney
+        ? "Diffuses an 8-LED RGBW warm column through a 32-flute opal chimney with IMU flip-to-pour control."
+        : design.features?.hasServoNeedle
+        ? "Sweeps a physical brass pointer with an SG90 micro servo and detaches PWM so the dial rests silent."
+        : design.features?.hasOpticalHead
+        ? "Aims an 11-degree dual-lens optical nose for millimeter ToF ranging and RGB surface pigment sampling."
+        : design.features?.hasThermalRing
+        ? "Reads mug underside warmth via a contactless MLX90614 infrared eye and glows through a 24-LED bezel ring."
+        : design.features?.hasThermalPaperSlot
         ? "Prints physical 58mm thermal tickets on demand with zero ink cartridges."
         : design.features?.hasNfcLandingPad
         ? "Reads passive NTAG215 wooden tokens right through the top landing pad."
@@ -240,6 +276,12 @@ export function ensureProductBrief(
 }
 
 export function applyKidSafeMode(design: DeviceDesign, enabled: boolean): DeviceDesign {
+  const isOrganicForm =
+    design.form === "dial" ||
+    design.form === "lantern" ||
+    design.form === "gauge" ||
+    design.form === "tray" ||
+    design.form === "wand";
   const maxR = Math.floor(Math.min(design.dimensions.width, design.dimensions.depth) / 2);
   const nextLimits = design.honestLimits.filter(
     (line) => !line.startsWith("Kid-Safe shell:")
@@ -264,7 +306,9 @@ export function applyKidSafeMode(design: DeviceDesign, enabled: boolean): Device
     },
     dimensions: {
       ...design.dimensions,
-      radius: Math.min(maxR, Math.max(design.dimensions.radius, 12)),
+      radius: isOrganicForm
+        ? design.dimensions.radius
+        : Math.min(maxR, Math.max(design.dimensions.radius, 12)),
       wall: Math.max(design.dimensions.wall, 2.6),
     },
     printFilament: "PETG + TPU Bumper",
@@ -280,7 +324,10 @@ export function applySparkVibeLevel(
   level: SparkVibeLevel
 ): DeviceDesign {
   const finishByLevel: Record<SparkVibeLevel, MaterialId> = {
-    1: design.form === "desk" || design.form === "dial" ? "walnut" : "ceramic",
+    1:
+      design.form === "desk" || design.form === "dial" || design.form === "lantern"
+        ? "walnut"
+        : "ceramic",
     2: design.form === "tile" ? "pla" : "aluminum",
     3: "ceramic",
     4: "polycarbonate",
@@ -295,16 +342,24 @@ export function applySparkVibeLevel(
     5: "#10B981",
   };
 
+  const isOrganicForm =
+    design.form === "dial" ||
+    design.form === "lantern" ||
+    design.form === "gauge" ||
+    design.form === "tray" ||
+    design.form === "wand";
   const maxR = Math.floor(Math.min(design.dimensions.width, design.dimensions.depth) / 2);
   const radiusByLevel: Record<SparkVibeLevel, number> = {
-    1: design.form === "dial" ? maxR : 6,
-    2: design.form === "dial" ? maxR : 8,
-    3: design.form === "dial" ? maxR : 10,
-    4: design.form === "dial" ? maxR : 12,
-    5: design.form === "dial" ? maxR : 14,
+    1: isOrganicForm ? design.dimensions.radius : 6,
+    2: isOrganicForm ? design.dimensions.radius : 8,
+    3: isOrganicForm ? design.dimensions.radius : 10,
+    4: isOrganicForm ? design.dimensions.radius : 12,
+    5: isOrganicForm ? design.dimensions.radius : 14,
   };
 
-  const nextRadius = design.kidSafe
+  const nextRadius = isOrganicForm
+    ? design.dimensions.radius
+    : design.kidSafe
     ? Math.max(12, Math.min(maxR, radiusByLevel[level]))
     : Math.min(maxR, radiusByLevel[level]);
 
@@ -523,7 +578,7 @@ interface ConceptSeed {
   subline: string;
   finish: MaterialId;
   badge: string;
-  basePresetIndex: number;
+  basePresetId: string;
   extraSensors?: string[];
   preferredAudio?: string | null;
   keyLabels?: string[];
@@ -532,7 +587,6 @@ interface ConceptSeed {
   capabilityIds?: string[];
 }
 
-// Preset indices: 0=Touchstone, 1=Chit, 2=Beacon, 3=Hearth, 4=Plinth, 5=Loom
 const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
   pocket: [
     {
@@ -543,7 +597,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "CAMP · 1.4 KM NE",
       finish: "aluminum",
       badge: "Off-Grid Radio",
-      basePresetIndex: 2,
+      basePresetId: "beacon",
       features: { hasAntenna: true },
       capabilityIds: ["lora-offgrid", "imu-compass", "haptic-clicks"],
       keyLabels: ["PING", "MSG", "SEND"],
@@ -556,7 +610,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "LO-FI TAPE KIT",
       finish: "polycarbonate",
       badge: "Audio Toy",
-      basePresetIndex: 5,
+      basePresetId: "loom",
       preferredAudio: "max98357a-speaker",
       capabilityIds: ["i2s-voice", "rotary-ring", "offline-hermit"],
       keyLabels: ["I", "IV", "V", "vi"],
@@ -569,7 +623,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "EYES CLOSED",
       finish: "ceramic",
       badge: "Screenless Ritual",
-      basePresetIndex: 3,
+      basePresetId: "hearth",
       displayEnabled: false,
       preferredAudio: "drv2605l-haptic",
       features: { hasAmbientLightMatrix: true, ambientGlowHex: "#F59E0B" },
@@ -584,7 +638,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "AIR 96% PURE",
       finish: "polycarbonate",
       badge: "Field Sensor",
-      basePresetIndex: 5,
+      basePresetId: "loom",
       extraSensors: ["vl53l0x", "bme680", "neopixel-jewel"],
       capabilityIds: ["tof-laser", "air-atmosphere", "ambient-glow"],
       keyLabels: ["LASER", "AIR", "LAMP"],
@@ -599,7 +653,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "58MM THERMAL ROLL",
       finish: "ceramic",
       badge: "Paper Output",
-      basePresetIndex: 1,
+      basePresetId: "chit",
       displayEnabled: false,
       features: { hasThermalPaperSlot: true },
       capabilityIds: ["thermal-printer", "wifi-glance", "haptic-clicks"],
@@ -613,7 +667,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "DROP TOKEN TO PLAY",
       finish: "walnut",
       badge: "NFC Ritual",
-      basePresetIndex: 0,
+      basePresetId: "touchstone",
       displayEnabled: false,
       features: { hasNfcLandingPad: true, hasAmbientLightMatrix: true, ambientGlowHex: "#F5A65B" },
       capabilityIds: ["nfc-tokens", "i2s-voice", "ambient-glow", "rotary-ring"],
@@ -626,21 +680,21 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "NO DISTRACTIONS",
       finish: "walnut",
       badge: "Calm Tech",
-      basePresetIndex: 4,
+      basePresetId: "plinth",
       preferredAudio: "drv2605l-haptic",
       capabilityIds: ["epaper-ink", "rotary-ring", "haptic-clicks"],
     },
     {
       title: "Sip Sentinel",
       categoryLabel: "THERMAL TEA GUARDIAN",
-      pitch: "Infrared MLX90640 heat camera aimed at your mug — glows amber until coffee cools to the exact 62°C sweet spot.",
+      pitch: "Contactless IR eye aimed at your mug — glows amber until coffee cools to the exact 62°C sweet spot.",
       headline: "MUG 63°C READY",
       subline: "PERFECT SIP ZONE",
-      finish: "aluminum",
+      finish: "ceramic",
       badge: "Heat Vision",
-      basePresetIndex: 4,
+      basePresetId: "sip",
       displayEnabled: false,
-      features: { hasAmbientLightMatrix: true, ambientGlowHex: "#FB923C" },
+      features: { hasThermalRing: true, dishDepthMm: 5.6, ambientGlowHex: "#FFB03E" },
       preferredAudio: "piezo-buzzer",
       capabilityIds: ["thermal-ir", "ambient-glow", "offline-hermit"],
     },
@@ -654,7 +708,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "CO2 CLEAR · 6 BPM",
       finish: "polycarbonate",
       badge: "mmWave Ambient",
-      basePresetIndex: 3,
+      basePresetId: "hearth",
       displayEnabled: false,
       features: { hasAmbientLightMatrix: true, ambientGlowHex: "#FA8231" },
       capabilityIds: ["mmwave-radar", "ambient-glow", "air-atmosphere"],
@@ -668,7 +722,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "STORM APPROACHING",
       finish: "ceramic",
       badge: "Storm Glass",
-      basePresetIndex: 4,
+      basePresetId: "plinth",
       extraSensors: ["bme680"],
       capabilityIds: ["epaper-ink", "air-atmosphere", "offline-hermit"],
       keyLabels: ["SYNC"],
@@ -681,7 +735,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "DINNER READY",
       finish: "polycarbonate",
       badge: "ESP-NOW Pair",
-      basePresetIndex: 3,
+      basePresetId: "hearth",
       displayEnabled: false,
       features: { hasAmbientLightMatrix: true, ambientGlowHex: "#F472B6" },
       capabilityIds: ["esp-now", "ambient-glow", "haptic-clicks"],
@@ -695,7 +749,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "WAXING GIBBOUS",
       finish: "ceramic",
       badge: "Almanac",
-      basePresetIndex: 4,
+      basePresetId: "plinth",
       capabilityIds: ["epaper-ink", "wifi-glance"],
       keyLabels: ["SYNC"],
     },
@@ -709,8 +763,8 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "LIFT 4 · 1.2 KM N",
       finish: "aluminum",
       badge: "LoRa Radio",
-      basePresetIndex: 2,
-      extraSensors: ["lsm303agr"],
+      basePresetId: "beacon",
+      extraSensors: ["lsm303agr", "lora-915-radio"],
       features: { hasAntenna: true },
       capabilityIds: ["lora-offgrid", "imu-compass", "haptic-clicks"],
       keyLabels: ["PING", "MSG", "SEND"],
@@ -723,7 +777,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "CEDAR CACHE",
       finish: "polycarbonate",
       badge: "NFC Wayfinder",
-      basePresetIndex: 0,
+      basePresetId: "touchstone",
       extraSensors: ["lsm303agr", "ntag215-pack"],
       features: { hasNfcLandingPad: true },
       capabilityIds: ["nfc-tokens", "imu-compass", "haptic-clicks"],
@@ -736,7 +790,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "PRESSURE STEADY",
       finish: "aluminum",
       badge: "Alpine Sensor",
-      basePresetIndex: 2,
+      basePresetId: "beacon",
       extraSensors: ["bme680", "vl53l0x"],
       capabilityIds: ["air-atmosphere", "tof-laser", "offline-hermit"],
       keyLabels: ["ALT", "LASER", "LOG"],
@@ -749,7 +803,7 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "ORION RISING",
       finish: "aluminum",
       badge: "Astro Tool",
-      basePresetIndex: 0,
+      basePresetId: "touchstone",
       extraSensors: ["lsm303agr", "neopixel-jewel"],
       preferredAudio: "drv2605l-haptic",
       features: { hasAmbientLightMatrix: true, ambientGlowHex: "#EF4444" },
@@ -767,7 +821,7 @@ export function dealSparkConcepts(
 
   for (let i = 0; i < 3; i++) {
     const item = pool[(i + seed) % pool.length];
-    const presetBase = STARTER_PRESETS[item.basePresetIndex] ?? DEFAULT_DESIGN;
+    const presetBase = getPresetById(item.basePresetId) ?? DEFAULT_DESIGN;
     const code = makeCode(item.title, seed + i * 3);
 
     const seededDesign: DeviceDesign = {
@@ -873,13 +927,33 @@ export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): Devi
       ? null
       : parentB.modules.keysId ?? parentA.modules.keysId;
 
-  const width = Math.max(parentA.dimensions.width, parentB.dimensions.width, 92);
-  const depth = Math.max(
-    Math.round((parentA.dimensions.depth + parentB.dimensions.depth) / 2),
-    62
-  );
-  const height = Math.max(parentA.dimensions.height, 24);
-  const maxR = Math.floor(Math.min(width, depth) / 2);
+  const isNonBoxParentA =
+    parentA.form === "lantern" ||
+    parentA.form === "gauge" ||
+    parentA.form === "tray" ||
+    parentA.form === "wand";
+
+  const dimensions = isNonBoxParentA
+    ? { ...parentA.dimensions }
+    : (() => {
+        const width = Math.max(parentA.dimensions.width, parentB.dimensions.width, 92);
+        const depth = Math.max(
+          Math.round((parentA.dimensions.depth + parentB.dimensions.depth) / 2),
+          62
+        );
+        const height = Math.max(parentA.dimensions.height, 24);
+        const maxR = Math.floor(Math.min(width, depth) / 2);
+        return {
+          width,
+          depth,
+          height,
+          radius: Math.min(
+            maxR,
+            Math.round((parentA.dimensions.radius + parentB.dimensions.radius) / 2)
+          ),
+          wall: Math.max(parentA.dimensions.wall, parentB.dimensions.wall),
+        };
+      })();
 
   const mergedFeatures: DistinctiveHardwareFeatures = {
     hasAntenna: Boolean(parentA.features?.hasAntenna || parentB.features?.hasAntenna),
@@ -892,7 +966,24 @@ export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): Devi
     hasAmbientLightMatrix: Boolean(
       parentA.features?.hasAmbientLightMatrix || parentB.features?.hasAmbientLightMatrix
     ),
+    hasFlutedChimney: Boolean(parentA.features?.hasFlutedChimney),
+    hasServoNeedle: Boolean(
+      parentA.features?.hasServoNeedle || parentB.features?.hasServoNeedle
+    ),
+    hasOpticalHead: Boolean(
+      parentA.features?.hasOpticalHead || parentB.features?.hasOpticalHead
+    ),
+    hasThermalRing: Boolean(
+      parentA.features?.hasThermalRing || parentB.features?.hasThermalRing
+    ),
+    fluteCount: parentA.features?.fluteCount,
+    standAngleDeg: parentA.features?.standAngleDeg ?? parentB.features?.standAngleDeg,
+    dishDepthMm: parentA.features?.dishDepthMm,
+    headAngleDeg: parentA.features?.headAngleDeg ?? parentB.features?.headAngleDeg,
+    gaugeUnitLabel: parentA.features?.gaugeUnitLabel ?? parentB.features?.gaugeUnitLabel,
+    gaugeScaleMax: parentA.features?.gaugeScaleMax ?? parentB.features?.gaugeScaleMax,
     ambientGlowHex: parentA.features?.ambientGlowHex ?? parentB.features?.ambientGlowHex,
+    crossbreedPartnerName: parentB.name,
   };
 
   const mergedCaps = Array.from(
@@ -912,13 +1003,7 @@ export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): Devi
     prompt: `Crossbreed ${parentA.name} (${parentA.form}, ${parentA.finish}) with ${parentB.name} (${parentB.controls.keyCount} keys).`,
     form: parentA.form,
     finish: parentB.finish,
-    dimensions: {
-      width,
-      depth,
-      height,
-      radius: Math.min(maxR, Math.round((parentA.dimensions.radius + parentB.dimensions.radius) / 2)),
-      wall: Math.max(parentA.dimensions.wall, parentB.dimensions.wall),
-    },
+    dimensions,
     sparkVibe: Math.min(
       5,
       Math.max(1, Math.round((parentA.sparkVibe + parentB.sparkVibe) / 2))
@@ -976,6 +1061,24 @@ export function synthesizeLocalDesign(
   const cleanPrompt = prompt.trim();
   const q = cleanPrompt.toLowerCase();
 
+  // Detect non-box sculptural forms first before falling back to box archetypes
+  const isLantern =
+    /\b(lantern|hourglass|bedside\s+lamp|candle|night\s*light|fluted|chimney|mood\s+lamp|sunset\s+lamp)\b/.test(
+      q
+    );
+  const isGauge =
+    /\b(gauge|needle|voltmeter|analog\s+meter|servo\s+dial|barometer|tide\s+meter|tachometer|kinetic\s+meter|pointer)\b/.test(
+      q
+    );
+  const isTray =
+    /\b(coaster|tray|espresso\s+pad|mug\s+warmer|tea\s+dish|valet\s+dish|catchall|landing\s+dish|cup\s+sensor)\b/.test(
+      q
+    );
+  const isWand =
+    /\b(wand|baton|color\s+picker|rangefinder|laser\s+measure|scanner\s+stick|tricorder|pointer\s+tool|optical\s+scope)\b/.test(
+      q
+    );
+
   // Detect rich, non-generic hardware archetypes
   const isPrinter = /\b(print|printer|receipt|ticket|chit|paper\s+roll|fortune|thermal\s+print)\b/.test(q);
   const isRadarAmbient = /\b(mmwave|radar|presence|breathing|screenless|no\s+screen|ambient\s+light|glow\s+stone|totem|hearth|lamp)\b/.test(q);
@@ -1012,8 +1115,156 @@ export function synthesizeLocalDesign(
   const features: DistinctiveHardwareFeatures = {};
   let useMagnets = false;
   let accentHex = "#FF5A1F";
+  let world: ObjectWorld = "field";
+  let galleryHook = "Built for one physical ritual";
+  let physicalTag = "CUSTOM HARDWARE";
+  let backdropHex = "#E4E1DA";
 
-  if (isPrinter) {
+  if (isLantern) {
+    name = /\bsunset|mood\b/.test(q)
+      ? "Solstice Lantern"
+      : /\bhourglass|timer|sleep|bedside\b/.test(q)
+      ? "Vesper Lantern"
+      : "Ember Chimney";
+    categoryLabel = "HOURGLASS FLUTED LANTERN";
+    headline = name.toUpperCase().slice(0, 16);
+    subline = "1800K → 3000K";
+    theme = "lantern";
+    form = "lantern";
+    finish = "walnut";
+    displayEnabled = false;
+    computeId = "xiao-esp32s3";
+    displayId = null;
+    encoderId = "stemma-encoder";
+    keysId = null;
+    keyCount = 0;
+    keyLabels = [];
+    audioId = null;
+    batteryId = "lipo-1200";
+    sensorIds.add("neopixel-stick-8");
+    sensorIds.add("mpu6050-imu");
+    features.hasFlutedChimney = true;
+    features.fluteCount = 32;
+    features.ambientGlowHex = "#FF954B";
+    capabilityIds.add("ambient-glow");
+    capabilityIds.add("rotary-ring");
+    capabilityIds.add("imu-compass");
+    accentHex = "#FF954B";
+    world = "light";
+    galleryHook = "Pour time into light";
+    physicalTag = "FLUTED OPAL · IMU";
+    backdropHex = "#DDD4C5";
+  } else if (isGauge) {
+    const unitLabel = /\btide\b/.test(q)
+      ? "FT"
+      : /\bvolt\b/.test(q)
+      ? "V"
+      : /\btach|rpm\b/.test(q)
+      ? "RPM"
+      : "hPa";
+    name = /\btide\b/.test(q)
+      ? "Tide Vane"
+      : /\bvolt|tach\b/.test(q)
+      ? "Needle Meter"
+      : "Barometer Vane";
+    categoryLabel = "ANALOG SERVO DIAL INSTRUMENT";
+    headline = name.toUpperCase().slice(0, 16);
+    subline = "ANALOG SERVO DIAL";
+    theme = "gauge";
+    form = "gauge";
+    finish = "ceramic";
+    displayEnabled = false;
+    computeId = "xiao-esp32s3";
+    displayId = null;
+    encoderId = null;
+    keysId = null;
+    keyCount = 0;
+    keyLabels = [];
+    audioId = null;
+    batteryId = "lipo-1200";
+    sensorIds.add("micro-servo-sg90");
+    sensorIds.add("bme680");
+    features.hasServoNeedle = true;
+    features.standAngleDeg = 12;
+    features.gaugeUnitLabel = unitLabel;
+    features.gaugeScaleMax = 100;
+    capabilityIds.add("air-atmosphere");
+    capabilityIds.add("offline-hermit");
+    accentHex = "#D94B2B";
+    world = "kinetic";
+    galleryHook = "Watch readings become motion";
+    physicalTag = "NO SCREEN · SERVO";
+    backdropHex = "#E8E5DA";
+  } else if (isTray) {
+    name = /\bespresso|coffee|mug|tea\b/.test(q)
+      ? "Brim Coaster"
+      : /\bvalet|catchall|keys\b/.test(q)
+      ? "Landing Tray"
+      : "Sip Dish";
+    categoryLabel = "COAXIAL THERMAL LANDING TRAY";
+    headline = name.toUpperCase().slice(0, 16);
+    subline = "IR MUG COAXIAL";
+    theme = "tray";
+    form = "tray";
+    finish = "ceramic";
+    displayEnabled = false;
+    computeId = "xiao-esp32s3";
+    displayId = null;
+    encoderId = null;
+    keysId = null;
+    keyCount = 0;
+    keyLabels = [];
+    audioId = "piezo-buzzer";
+    batteryId = "lipo-500";
+    sensorIds.add("mlx90614-ir-temp");
+    sensorIds.add("neopixel-ring-24");
+    features.hasThermalRing = true;
+    features.dishDepthMm = 5.6;
+    features.ambientGlowHex = "#FFB03E";
+    capabilityIds.add("thermal-ir");
+    capabilityIds.add("ambient-glow");
+    capabilityIds.add("offline-hermit");
+    accentHex = "#FFB03E";
+    world = "surface";
+    galleryHook = "Catch the perfect sip";
+    physicalTag = "THERMAL · LIGHT RING";
+    backdropHex = "#E6DCD0";
+  } else if (isWand) {
+    name = /\bcolor\s+picker|pigment|swatch\b/.test(q)
+      ? "Chroma Wand"
+      : /\btricorder|scanner\b/.test(q)
+      ? "Scope Baton"
+      : "Fathom Wand";
+    categoryLabel = "OPTICAL FIELD RANGEFINDER WAND";
+    headline = name.toUpperCase().slice(0, 16);
+    subline = "LASER TOF + RGB";
+    theme = "wand";
+    form = "wand";
+    finish = "ceramic";
+    displayEnabled = false;
+    computeId = "xiao-esp32s3";
+    displayId = null;
+    encoderId = null;
+    keysId = null;
+    keyCount = 1;
+    keyLabels = ["SCAN"];
+    audioId = "drv2605l-haptic";
+    batteryId = "lipo-500";
+    sensorIds.add("vl53l0x");
+    sensorIds.add("tcs34725-color");
+    sensorIds.add("neopixel-stick-8");
+    features.hasOpticalHead = true;
+    features.headAngleDeg = 11;
+    features.ambientGlowHex = "#F2572B";
+    capabilityIds.add("tof-laser");
+    capabilityIds.add("ambient-glow");
+    capabilityIds.add("haptic-clicks");
+    accentHex = "#F2572B";
+    world = "field";
+    galleryHook = "Measure the invisible world";
+    physicalTag = "OPTICAL SCOPE · TOF";
+    backdropHex = "#DBE1DE";
+  } else if (isPrinter) {
     name = /\bfortune|oracle\b/.test(q) ? "Oracle Chit" : /\bkitchen|grocery|recipe\b/.test(q) ? "Pantry Chit" : "Chit Press";
     categoryLabel = "THERMAL TICKET PRINTER";
     headline = "PRINT CHIT";
@@ -1022,7 +1273,7 @@ export function synthesizeLocalDesign(
     form = "desk";
     finish = "ceramic";
     displayEnabled = false;
-    displayId = null;
+    displayId = "thermal-printer-58mm";
     encoderId = null;
     keysId = "kailh-choc-keys";
     keyCount = 1;
@@ -1033,6 +1284,10 @@ export function synthesizeLocalDesign(
     capabilityIds.add("thermal-printer");
     capabilityIds.add("wifi-glance");
     accentHex = "#FF5A1F";
+    world = "paper";
+    galleryHook = "Print a little ritual";
+    physicalTag = "THERMAL PAPER";
+    backdropHex = "#E9DED3";
   } else if (isNfcAudio) {
     name = /\bstory|bedtime|kid\b/.test(q) ? "Touchstone" : "Token Dock";
     categoryLabel = "NFC AUDIO & STORY DOCK";
@@ -1059,6 +1314,10 @@ export function synthesizeLocalDesign(
     capabilityIds.add("ambient-glow");
     capabilityIds.add("rotary-ring");
     accentHex = "#F5A65B";
+    world = "sound";
+    galleryHook = "Drop a wooden story";
+    physicalTag = "NFC · AUDIO";
+    backdropHex = "#E0D5C4";
   } else if (isRadarAmbient) {
     name = /\bbreath|sleep|meditat\b/.test(q) ? "Ember Pulse" : "Hearth Stone";
     categoryLabel = "SCREENLESS RADAR TOTEM";
@@ -1076,6 +1335,7 @@ export function synthesizeLocalDesign(
     keyLabels = ["PULSE"];
     audioId = "drv2605l-haptic";
     batteryId = "lipo-1200";
+    sensorIds.add("mmwave-24ghz-radar");
     sensorIds.add("neopixel-jewel");
     sensorIds.add("bme680");
     useMagnets = true;
@@ -1085,6 +1345,10 @@ export function synthesizeLocalDesign(
     capabilityIds.add("ambient-glow");
     capabilityIds.add("air-atmosphere");
     accentHex = "#FA8231";
+    world = "light";
+    galleryHook = "Let the room breathe";
+    physicalTag = "PRESENCE · LIGHT";
+    backdropHex = "#D5D0C8";
   } else if (isLoraRadio) {
     name = /\bski|mountain|hike\b/.test(q) ? "Ridge Beacon" : "Beacon 915";
     categoryLabel = "OFF-GRID LORA PAGER";
@@ -1104,11 +1368,16 @@ export function synthesizeLocalDesign(
     audioId = "drv2605l-haptic";
     batteryId = "lipo-1200";
     sensorIds.add("lsm303agr");
+    sensorIds.add("lora-915-radio");
     features.hasAntenna = true;
     capabilityIds.add("lora-offgrid");
     capabilityIds.add("imu-compass");
     capabilityIds.add("haptic-clicks");
     accentHex = "#38BDF8";
+    world = "field";
+    galleryHook = "Find your people offline";
+    physicalTag = "LORA · FIELD";
+    backdropHex = "#D8DFDF";
   } else if (isThermalIr) {
     name = "Pyro Scope";
     categoryLabel = "IR HEAT VISION SCOPE";
@@ -1168,6 +1437,10 @@ export function synthesizeLocalDesign(
     capabilityIds.add("rotary-ring");
     capabilityIds.add("offline-hermit");
     accentHex = "#F97316";
+    world = "sound";
+    galleryHook = "Play four pocket chords";
+    physicalTag = "FOUR KEYS";
+    backdropHex = "#D4D6D0";
   } else if (isWeatherWall) {
     name = /\btransit|bus|train\b/.test(q)
       ? "Lineboard"
@@ -1197,6 +1470,10 @@ export function synthesizeLocalDesign(
     capabilityIds.add("epaper-ink");
     capabilityIds.add("wifi-glance");
     accentHex = "#0F172A";
+    world = "paper";
+    galleryHook = "Calm ink on your wall";
+    physicalTag = "E-INK · WALL";
+    backdropHex = "#EAE5D9";
   } else if (isCompass) {
     name = /\bstars|astro\b/.test(q) ? "Star Dial" : "Wayfinder Puck";
     categoryLabel = "WAYFINDER RELIC";
@@ -1265,6 +1542,10 @@ export function synthesizeLocalDesign(
     capabilityIds.add("rotary-ring");
     capabilityIds.add("haptic-clicks");
     accentHex = "#1F2937";
+    world = "paper";
+    galleryHook = "Give focus physical weight";
+    physicalTag = "E-INK · DIAL";
+    backdropHex = "#EAE5D9";
   } else if (isTabletop) {
     name = /\bdice|dnd|rpg\b/.test(q)
       ? "Oracle Roller"
@@ -1335,19 +1616,73 @@ export function synthesizeLocalDesign(
   else if (/\b(ceramic|porcelain|cream|ivory)\b/.test(q)) finish = "ceramic";
   else if (/\b(matte\s+pla|3d\s+printed|plastic)\b/.test(q)) finish = "pla";
 
-  // Explicit form overrides
-  if (/\b(wall|fridge|refrigerator|tile|flat\s+panel|totem)\b/.test(q)) form = "tile";
+  // Explicit form overrides (non-box silhouettes take precedence over generic habitat words)
+  if (isLantern) form = "lantern";
+  else if (isGauge) form = "gauge";
+  else if (isTray) form = "tray";
+  else if (isWand) form = "wand";
+  else if (/\b(wall|fridge|refrigerator|tile|flat\s+panel|totem)\b/.test(q)) form = "tile";
   else if (/\b(desk|wedge|monitor|stand|monolith|counter|dispenser)\b/.test(q)) form = "desk";
   else if (/\b(dial|puck|round|circular|dock)\b/.test(q)) form = "dial";
   else if (/\b(pocket|handheld|field|portable|radio)\b/.test(q)) form = "field";
 
+  // Guarantee form-defining geometry flags when form is non-box
+  if (form === "lantern") {
+    features.hasFlutedChimney = true;
+    features.fluteCount = features.fluteCount ?? 32;
+    features.ambientGlowHex = features.ambientGlowHex ?? "#FF954B";
+    if (!sensorIds.has("neopixel-stick-8") && !sensorIds.has("neopixel-ring-24")) {
+      sensorIds.add("neopixel-stick-8");
+    }
+    world = "light";
+    galleryHook = "Pour time into light";
+    physicalTag = "FLUTED OPAL · IMU";
+    backdropHex = "#DDD4C5";
+  } else if (form === "gauge") {
+    features.hasServoNeedle = true;
+    features.standAngleDeg = features.standAngleDeg ?? 12;
+    features.gaugeUnitLabel = features.gaugeUnitLabel ?? "hPa";
+    features.gaugeScaleMax = features.gaugeScaleMax ?? 100;
+    sensorIds.add("micro-servo-sg90");
+    world = "kinetic";
+    galleryHook = "Watch readings become motion";
+    physicalTag = "NO SCREEN · SERVO";
+    backdropHex = "#E8E5DA";
+  } else if (form === "tray") {
+    features.hasThermalRing = true;
+    features.dishDepthMm = features.dishDepthMm ?? 5.6;
+    features.ambientGlowHex = features.ambientGlowHex ?? "#FFB03E";
+    if (!sensorIds.has("neopixel-ring-24")) sensorIds.add("neopixel-ring-24");
+    world = "surface";
+    galleryHook = "Catch the perfect sip";
+    physicalTag = "THERMAL · LIGHT RING";
+    backdropHex = "#E6DCD0";
+  } else if (form === "wand") {
+    features.hasOpticalHead = true;
+    features.headAngleDeg = features.headAngleDeg ?? 11;
+    features.ambientGlowHex = features.ambientGlowHex ?? "#F2572B";
+    world = "field";
+    galleryHook = "Measure the invisible world";
+    physicalTag = "OPTICAL SCOPE · TOF";
+    backdropHex = "#DBE1DE";
+  }
+
   // Explicit display overrides
   if (/\b(screenless|no\s+screen|without\s+a\s+screen|ambient\s+only)\b/.test(q)) {
     displayEnabled = false;
-    displayId = null;
-    features.hasAmbientLightMatrix = true;
-    features.ambientGlowHex = features.ambientGlowHex ?? "#FA8231";
-    sensorIds.add("neopixel-jewel");
+    if (displayId !== "thermal-printer-58mm") displayId = null;
+    if (
+      !features.hasFlutedChimney &&
+      !features.hasServoNeedle &&
+      !features.hasThermalRing &&
+      !features.hasThermalPaperSlot
+    ) {
+      features.hasAmbientLightMatrix = true;
+      features.ambientGlowHex = features.ambientGlowHex ?? "#FA8231";
+      if (!sensorIds.has("neopixel-stick-8") && !sensorIds.has("neopixel-ring-24")) {
+        sensorIds.add("neopixel-jewel");
+      }
+    }
     capabilityIds.add("ambient-glow");
   } else if (/\b(e-?ink|e-?paper|epaper|paper\s+screen)\b/.test(q)) {
     displayEnabled = true;
@@ -1357,7 +1692,7 @@ export function synthesizeLocalDesign(
     }
     displayId = form === "tile" ? "eink-42-waveshare" : "eink-29-wing";
     capabilityIds.add("epaper-ink");
-  } else if (/\b(color|colour|ips|tft|lcd)\b/.test(q)) {
+  } else if (/\b(color|colour|ips|tft|lcd)\b/.test(q) && form !== "wand") {
     displayEnabled = true;
     displayTech = "ips";
     if (computeId !== "m5stack-dial" && computeId !== "feather-esp32s3-tft") {
@@ -1386,8 +1721,12 @@ export function synthesizeLocalDesign(
     capabilityIds.add("imu-compass");
   }
   if (/\b(flashlight|neopixel|led\s+ring|glow|lamp|light)\b/.test(q)) {
-    sensorIds.add("neopixel-jewel");
-    features.hasAmbientLightMatrix = true;
+    if (!sensorIds.has("neopixel-stick-8") && !sensorIds.has("neopixel-ring-24")) {
+      sensorIds.add("neopixel-jewel");
+    }
+    if (!features.hasFlutedChimney && !features.hasThermalRing) {
+      features.hasAmbientLightMatrix = true;
+    }
     capabilityIds.add("ambient-glow");
   }
   if (/\b(nfc|rfid|sticker|tap\s+tag|token)\b/.test(q)) {
@@ -1400,8 +1739,10 @@ export function synthesizeLocalDesign(
     capabilityIds.add("i2s-voice");
   }
   if (/\b(haptic|vibrat|silent|rumble|heartbeat)\b/.test(q)) {
-    audioId = "drv2605l-haptic";
-    capabilityIds.add("haptic-clicks");
+    if (!sensorIds.has("mlx90614-ir-temp")) {
+      audioId = "drv2605l-haptic";
+      capabilityIds.add("haptic-clicks");
+    }
   }
   if (/\b(magnet|magnetic|fridge)\b/.test(q)) useMagnets = true;
 
@@ -1419,7 +1760,12 @@ export function synthesizeLocalDesign(
       displayTech = "ips";
       keyCount = 0;
       keyLabels = [];
-    } else {
+    } else if (
+      form !== "lantern" &&
+      form !== "gauge" &&
+      form !== "tray" &&
+      form !== "wand"
+    ) {
       computeId = "feather-esp32s3-tft";
       displayId = null;
       keysId = null;
@@ -1436,7 +1782,21 @@ export function synthesizeLocalDesign(
   }
 
   let dimensions: DeviceDesign["dimensions"];
-  if (form === "tile") {
+  if (form === "lantern") {
+    dimensions = {
+      width: 78,
+      depth: 78,
+      height: wantsCustomPcb ? 136 : 142,
+      radius: 39,
+      wall: 2.4,
+    };
+  } else if (form === "gauge") {
+    dimensions = { width: 118, depth: 36, height: 118, radius: 59, wall: 2.4 };
+  } else if (form === "tray") {
+    dimensions = { width: 116, depth: 116, height: 16, radius: 58, wall: 2.0 };
+  } else if (form === "wand") {
+    dimensions = { width: 148, depth: 36, height: 28, radius: 14, wall: 2.0 };
+  } else if (form === "tile") {
     dimensions = { width: 102, depth: 102, height: wantsCustomPcb ? 14 : 20, radius: 14, wall: 2.4 };
   } else if (form === "desk") {
     dimensions = features.hasThermalPaperSlot
@@ -1470,7 +1830,13 @@ export function synthesizeLocalDesign(
     Boolean(features.hasAntenna) ||
     Boolean(features.hasThermalPaperSlot) ||
     Boolean(features.hasNfcLandingPad) ||
-    Boolean(features.hasAmbientLightMatrix);
+    Boolean(features.hasAmbientLightMatrix) ||
+    Boolean(features.hasFlutedChimney) ||
+    Boolean(features.hasServoNeedle) ||
+    Boolean(features.hasOpticalHead) ||
+    Boolean(features.hasThermalRing) ||
+    Boolean(features.wallMounted) ||
+    Boolean(features.hasKidBumper);
 
   let synthesized: DeviceDesign = {
     id: slugify(name),
@@ -1514,6 +1880,10 @@ export function synthesizeLocalDesign(
       useMagnets,
     },
     features: hasAnyFeature ? features : undefined,
+    world,
+    galleryHook,
+    physicalTag,
+    backdropHex,
     silkscreenTop: `${code} // ${name.toUpperCase()}`,
     firmwareStack:
       computeId === "m5stack-dial"
@@ -1524,9 +1894,43 @@ export function synthesizeLocalDesign(
         ? "ESPHome / Arduino Deep Sleep + GxEPD2"
         : "CircuitPython 9 (Adafruit Bundle)",
     firmwareSnippet: "",
-    printFilament: kidSafe ? "PETG + TPU Bumper" : form === "dial" ? "PETG" : "PLA Matte",
-    printHoursEst: form === "desk" ? 4.2 : form === "tile" ? 3.4 : form === "dial" ? 2.9 : 3.2,
-    printGramsEst: form === "desk" ? 96 : form === "tile" ? 68 : form === "dial" ? 64 : 66,
+    printFilament: kidSafe
+      ? "PETG + TPU Bumper"
+      : form === "dial" || form === "tray" || form === "wand"
+      ? "PETG"
+      : "PLA Matte",
+    printHoursEst:
+      form === "lantern"
+        ? 4.8
+        : form === "gauge"
+        ? 3.4
+        : form === "tray"
+        ? 2.4
+        : form === "wand"
+        ? 2.9
+        : form === "desk"
+        ? 4.2
+        : form === "tile"
+        ? 3.4
+        : form === "dial"
+        ? 2.9
+        : 3.2,
+    printGramsEst:
+      form === "lantern"
+        ? 118
+        : form === "gauge"
+        ? 92
+        : form === "tray"
+        ? 64
+        : form === "wand"
+        ? 68
+        : form === "desk"
+        ? 96
+        : form === "tile"
+        ? 68
+        : form === "dial"
+        ? 64
+        : 66,
     honestLimits: [
       "Synthesized locally from Detent's verified module catalog — inspect Compatibility & Live Shop before ordering.",
       !displayEnabled
@@ -1580,9 +1984,9 @@ export function extractConceptsFromBrainstorm(
     } else {
       // Three genuinely divergent physical interpretations — never 3 variations of the same box!
       prompts = [
-        `${raw} — screenless frosted ambient light totem with warm diffused glow and haptic pulse`,
+        `${raw} — fluted opal bedside hourglass lantern with warm amber light column and IMU flip gesture`,
+        `${raw} — upright ceramic analog servo gauge with sweeping brass needle and zero screen`,
         `${raw} — matte ceramic one-button thermal receipt paper printer for tangible daily slips`,
-        `${raw} — oiled-walnut NFC rotary dock or e-paper desk monolith with brass detent dial`,
       ];
     }
   }

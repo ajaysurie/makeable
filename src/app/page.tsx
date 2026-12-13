@@ -49,6 +49,7 @@ import { SparkBar } from "@/components/workbench/SparkBar";
 import { DiscoverForgeModal } from "@/components/workbench/DiscoverForgeModal";
 import { PrecisionDock } from "@/components/workbench/PrecisionDock";
 import { StudioSheet } from "@/components/workbench/StudioSheet";
+import { ExploreGallery } from "@/components/workbench/ExploreGallery";
 
 const StudioStage = dynamic<StudioStageProps>(
   () => import("@/components/studio/StudioStage").then((m) => m.StudioStage),
@@ -86,9 +87,53 @@ const INITIAL_SIM: DeviceSimulationState = {
   activePage: 0,
   activeKeyIndex: null,
   lastInteractionLabel: null,
+  lanternLevel: 0.75,
+  lanternFlipped: false,
+  lanternWarmth: 0.62,
+  gaugeTarget: 0.63,
+  trayMugPlaced: false,
+  trayTempState: "empty",
+  wandPulseNonce: 0,
+  wandDistanceMm: 342,
+};
+
+const FORM_INTERACTION_HINTS: Partial<Record<DeviceDesign["form"], string>> = {
+  lantern: "Click chimney or drag the brass ring",
+  gauge: "Point anywhere on the dial scale",
+  tray: "Click the dish to set down a cup",
+  wand: "Press the orange trigger to scan",
 };
 
 function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
+  if (design.form === "lantern") {
+    return {
+      ...INITIAL_SIM,
+      timerMinutes: 25,
+      lanternLevel: 0.75,
+      lanternWarmth: 0.62,
+      lanternFlipped: false,
+    };
+  }
+  if (design.form === "gauge") {
+    return {
+      ...INITIAL_SIM,
+      gaugeTarget: 0.63,
+    };
+  }
+  if (design.form === "tray") {
+    return {
+      ...INITIAL_SIM,
+      trayMugPlaced: false,
+      trayTempState: "empty",
+    };
+  }
+  if (design.form === "wand") {
+    return {
+      ...INITIAL_SIM,
+      wandPulseNonce: 0,
+      wandDistanceMm: 342,
+    };
+  }
   switch (design.display.theme) {
     case "plinth":
       return {
@@ -118,6 +163,12 @@ function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
 }
 
 export default function DetentStudioPage() {
+  const [viewMode, setViewMode] = useState<"gallery" | "studio">("gallery");
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [dismissedHints, setDismissedHints] = useState<Record<string, boolean>>({});
+  const galleryScrollRef = useRef<HTMLDivElement | null>(null);
+  const savedGalleryScrollTopRef = useRef<number>(0);
+
   const [design, setDesign] = useState<DeviceDesign>(DEFAULT_DESIGN);
   const [historyPast, setHistoryPast] = useState<DeviceDesign[]>([]);
   const [historyFuture, setHistoryFuture] = useState<DeviceDesign[]>([]);
@@ -173,7 +224,7 @@ export default function DetentStudioPage() {
 
   const stageRef = useRef<StudioStageHandle | null>(null);
 
-  // Load optional local BYOK & Hardware Drawer inventory once
+  // Load optional local BYOK, Hardware Drawer, Saved Objects, and deep-link query params once
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("detent_byok_v1");
@@ -193,9 +244,63 @@ export default function DetentStudioPage() {
           setDrawerItems(parsedDrawer.filter((x): x is string => typeof x === "string"));
         }
       }
+      const savedFavs = window.localStorage.getItem("detent_saved_objects_v1");
+      if (savedFavs) {
+        const parsedFavs = JSON.parse(savedFavs) as unknown;
+        if (Array.isArray(parsedFavs)) {
+          setSavedIds(parsedFavs.filter((x): x is string => typeof x === "string"));
+        }
+      }
+      const params = new URLSearchParams(window.location.search);
+      const requestedView = params.get("view");
+      const requestedObject = params.get("object");
+      if (requestedObject) {
+        const match = STARTER_PRESETS.find(
+          (p) => p.id === requestedObject || p.form === requestedObject,
+        );
+        if (match) {
+          setDesign(match);
+          setSim(defaultSimForDesign(match));
+          setViewMode("studio");
+        }
+      } else if (requestedView === "studio") {
+        setViewMode("studio");
+      }
     } catch {
-      // Ignore storage failures
+      // Ignore storage or URL parse failures
     }
+  }, []);
+
+  const handleToggleSaved = useCallback((id: string) => {
+    setSavedIds((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [...prev, id];
+      try {
+        window.localStorage.setItem("detent_saved_objects_v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  }, []);
+
+  const handleEnterStudio = useCallback(() => {
+    if (galleryScrollRef.current) {
+      savedGalleryScrollTopRef.current = galleryScrollRef.current.scrollTop;
+    }
+    setViewMode("studio");
+  }, []);
+
+  const handleReturnToGallery = useCallback(() => {
+    setBriefOpen(false);
+    setCleanView(false);
+    setViewMode("gallery");
+    requestAnimationFrame(() => {
+      if (galleryScrollRef.current) {
+        galleryScrollRef.current.scrollTop = savedGalleryScrollTopRef.current;
+      }
+    });
   }, []);
 
   const handleToggleDrawerItem = useCallback((title: string) => {
@@ -343,10 +448,14 @@ export default function DetentStudioPage() {
     }
   }, []);
 
-  // Handle selecting a starter / Discover & Refine Forge design
+  // Handle selecting a starter / Discover & Refine Forge / Gallery design
   const handleSelectDesign = useCallback(
     (next: DeviceDesign, openLiveShop = false) => {
+      if (viewMode === "gallery" && galleryScrollRef.current) {
+        savedGalleryScrollTopRef.current = galleryScrollRef.current.scrollTop;
+      }
       commitDesign(next, true);
+      setViewMode("studio");
       setExplode(0);
       setCameraPreset("hero");
       setSelectedPart(null);
@@ -364,7 +473,7 @@ export default function DetentStudioPage() {
         handleOpenChange(false);
       }
     },
-    [activeTab, commitDesign, handleOpenChange, sheetOpen],
+    [activeTab, commitDesign, handleOpenChange, sheetOpen, viewMode],
   );
 
   // Synthesize via /api/synthesize (LLM if key available, else rich local engine)
@@ -508,6 +617,20 @@ export default function DetentStudioPage() {
     [design.controls.keyLabels, showInteraction],
   );
 
+  // Direct on-device non-box 3D interactions (Lantern dimmer/flip, Gauge needle, Tray mug, Wand trigger)
+  const handleSimPatch = useCallback(
+    (patch: Partial<DeviceSimulationState>) => {
+      setSim((prev) => ({ ...prev, ...patch }));
+      setDismissedHints((prev) =>
+        prev[design.form] ? prev : { ...prev, [design.form]: true },
+      );
+      if (patch.lastInteractionLabel) {
+        showInteraction(patch.lastInteractionLabel);
+      }
+    },
+    [design.form, showInteraction],
+  );
+
   // Bidirectional 3D <-> BOM selection
   const handleSelectPartFrom3D = useCallback((part: MeshPartId | null) => {
     // Let the pulse key change the light without covering the diffuser with the Parts sheet.
@@ -525,7 +648,13 @@ export default function DetentStudioPage() {
       setSelectedPart(cast);
       if (
         cast &&
-        (cast === "mcu" || cast === "battery" || cast === "sensor" || cast === "audio") &&
+        (cast === "mcu" ||
+          cast === "battery" ||
+          cast === "sensor" ||
+          cast === "audio" ||
+          cast === "servo" ||
+          cast === "optics" ||
+          cast === "light-ring") &&
         explode < 0.35
       ) {
         setExplode(0.62);
@@ -587,8 +716,9 @@ export default function DetentStudioPage() {
     [activeTab, explode],
   );
 
-  // Studio shortcuts stay out of editing fields and the discovery dialog.
+  // Studio shortcuts stay out of editing fields, the gallery, and the discovery dialog.
   useEffect(() => {
+    if (viewMode !== "studio") return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isInput =
@@ -668,6 +798,7 @@ export default function DetentStudioPage() {
     handleUndo,
     sheetOpen,
     sparkDeckOpen,
+    viewMode,
   ]);
 
   useEffect(() => {
@@ -682,6 +813,52 @@ export default function DetentStudioPage() {
   }, [briefOpen]);
 
   const activeToast = interactionToast ?? sim.lastInteractionLabel;
+  const activeHint =
+    !printBedMode &&
+    !cleanView &&
+    explode < 0.2 &&
+    !dismissedHints[design.form]
+      ? FORM_INTERACTION_HINTS[design.form]
+      : undefined;
+
+  const handleQuickPromptFromGallery = useCallback(
+    (rawPrompt: string) => {
+      handleEnterStudio();
+      void handleSynthesize(rawPrompt);
+    },
+    [handleEnterStudio, handleSynthesize],
+  );
+
+  if (viewMode === "gallery") {
+    return (
+      <>
+        <ExploreGallery
+          presets={STARTER_PRESETS}
+          activeDesignId={design.id}
+          onOpenInStudio={(next, options) =>
+            handleSelectDesign(next, Boolean(options?.openShop))
+          }
+          onOpenDiscover={() => setSparkDeckOpen(true)}
+          onSwitchToStudio={handleEnterStudio}
+          onQuickPrompt={handleQuickPromptFromGallery}
+          savedIds={savedIds}
+          onToggleSaved={handleToggleSaved}
+          scrollContainerRef={galleryScrollRef}
+        />
+        <DiscoverForgeModal
+          open={sparkDeckOpen}
+          onClose={() => setSparkDeckOpen(false)}
+          activeDesign={design}
+          byok={byok}
+          drawerItems={drawerItems}
+          onSelectDesign={(next, shop) => {
+            if (!shop && sheetOpen) handleOpenChange(false);
+            handleSelectDesign(next, shop);
+          }}
+        />
+      </>
+    );
+  }
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden select-none">
@@ -710,19 +887,20 @@ export default function DetentStudioPage() {
         onSelectPart={handleSelectPartFrom3D}
         onTurnEncoder={handleTurnEncoder}
         onPressKey={handlePressKey}
+        onSimPatch={handleSimPatch}
       />
 
-      {/* Top-Left Brand Mark */}
+      {/* Top-Left Brand Mark + Full-Stage Mode Switch */}
       <header
-        className={`fixed left-6 top-6 z-20 flex items-center gap-2.5 transition-opacity duration-200 ${
+        className={`fixed left-6 top-6 z-20 flex items-center gap-3 transition-opacity duration-200 max-md:left-4 max-md:top-4 ${
           cleanView ? "pointer-events-none opacity-0" : "opacity-100"
         }`}
       >
         <button
           type="button"
-          onClick={() => setSparkDeckOpen(true)}
-          className="group flex items-center gap-2.5 rounded-full py-1 pr-3 pl-1.5 transition hover:bg-[#F6F5F0]/80"
-          title="Detent — Open Spark Deck"
+          onClick={handleReturnToGallery}
+          className="group flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1.5 transition hover:bg-[#F6F5F0]/80"
+          title="Back to Explore Objects Gallery"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[#232421]/15 bg-[#F6F5F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_rgba(35,36,33,0.08)]">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -745,20 +923,40 @@ export default function DetentStudioPage() {
               <circle cx="8" cy="8" r="1.4" fill="#232421" />
             </svg>
           </span>
-          <span className="flex flex-col items-start">
-            <span className="font-display text-[15px] font-semibold tracking-[-0.04em] text-[#232421] leading-none">
-              DETENT
-            </span>
-            <span className="engraved-label mt-0.5 text-[8.5px] max-[1100px]:hidden">
-              VIBE HARDWARE STUDIO
-            </span>
+          <span className="font-display text-[15px] font-semibold tracking-[-0.04em] text-[#232421] leading-none max-[1380px]:hidden">
+            DETENT
           </span>
         </button>
+
+        {/* Tactile Ceramic Mode Switch: [ Gallery | 3D Studio ] */}
+        <div
+          role="tablist"
+          aria-label="Workspace mode"
+          className="instrument-well inline-flex items-center gap-0.5 rounded-full p-0.5 border border-[#232421]/10"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            onClick={handleReturnToGallery}
+            className="cursor-pointer rounded-full px-3 py-1.5 text-[11.5px] font-medium text-[#62635D] transition hover:text-[#232421]"
+          >
+            Gallery
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={true}
+            className="rounded-full bg-[#232421] px-3 py-1.5 text-[11.5px] font-medium text-[#FCFBF8] shadow-xs"
+          >
+            3D Studio
+          </button>
+        </div>
       </header>
 
       {/* Top Centered Floating Ceramic Spark Bar */}
       <div
-        className={`fixed left-1/2 top-5 z-30 w-[min(680px,calc(100vw-400px))] -translate-x-1/2 transition-all duration-200 max-md:left-4 max-md:right-4 max-md:top-16 max-md:w-auto max-md:translate-x-0 ${
+        className={`fixed left-1/2 top-5 z-30 w-[min(600px,calc(100vw-510px))] -translate-x-1/2 transition-all duration-200 max-lg:w-[min(480px,calc(100vw-420px))] max-md:left-4 max-md:right-4 max-md:top-16 max-md:w-auto max-md:translate-x-0 ${
           cleanView
             ? "pointer-events-none -translate-y-4 opacity-0"
             : "translate-y-0 opacity-100"
@@ -979,6 +1177,16 @@ export default function DetentStudioPage() {
             )}
           </div>
         )
+      )}
+
+      {/* Subtle one-time direct interaction whisper for non-box forms */}
+      {activeHint && (
+        <div className="pointer-events-none fixed bottom-[134px] left-1/2 z-10 -translate-x-1/2 transition-opacity duration-300 max-md:hidden">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#232421]/10 bg-[#FCFBF8]/88 px-3.5 py-1.5 text-[11.5px] font-medium text-[#4C4D48] shadow-xs backdrop-blur-sm">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#FA511B]" />
+            <span>{activeHint}</span>
+          </div>
+        </div>
       )}
 
       {/* Bottom Camera Preset Strip */}

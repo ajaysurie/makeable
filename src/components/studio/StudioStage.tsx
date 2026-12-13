@@ -17,6 +17,7 @@ import type {
   CameraPresetId,
   DeviceDesign,
   DeviceSimulationState,
+  FormFactorId,
   RenderStudioSettings,
 } from "@/types/hardware";
 import { getScaleCardTexture, MATERIAL_META } from "@/lib/cad/materials";
@@ -49,10 +50,15 @@ export interface StudioStageProps {
   activeDimensionDrag?: DimensionDragKey;
   partLabels?: Partial<Record<MeshPartId, { name: string; priceUsd?: number }>>;
   stageRef?: React.Ref<StudioStageHandle>;
+  /** Compact container-filling preview mode (e.g. 390px inline Twist This drawer) */
+  embedded?: boolean;
+  /** Optional custom backdrop tint hex (especially for embedded gallery previews) */
+  backdropHex?: string;
   onHoverPart?: (part: MeshPartId | null) => void;
   onSelectPart?: (part: MeshPartId | null) => void;
   onTurnEncoder?: (deltaSteps: number) => void;
   onPressKey?: (keyIndex: number) => void;
+  onSimPatch?: (patch: Partial<DeviceSimulationState>) => void;
   onCameraUserOrbit?: () => void;
 }
 
@@ -150,12 +156,16 @@ function DeskScaleProps({
   );
 }
 
-/** Smoothly choreographs camera presets, print-bed framing, and optical sheet-open shift */
+/** Smoothly choreographs per-form hero cameras, print-bed framing, and optical sheet-open shift */
 function CameraChoreographer({
+  form,
+  dimensions,
+  trayMugPlaced,
   cameraPreset,
   printBedMode,
   sheetOpen,
   dockCompact,
+  embedded,
   hasPaper,
   hasAntenna,
   isTile,
@@ -165,10 +175,14 @@ function CameraChoreographer({
   orbitEnabled,
   onUserOrbit,
 }: {
+  form: FormFactorId;
+  dimensions: DeviceDesign["dimensions"];
+  trayMugPlaced: boolean;
   cameraPreset: CameraPresetId;
   printBedMode: boolean;
   sheetOpen: boolean;
   dockCompact: boolean;
+  embedded: boolean;
   hasPaper: boolean;
   hasAntenna: boolean;
   isTile: boolean;
@@ -180,12 +194,16 @@ function CameraChoreographer({
 }) {
   const { camera, size } = useThree();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
-  const mobile = size.width < 768;
-  const left = mobile ? 16 : dockCompact ? 100 : 276;
-  const right = mobile ? 16 : sheetOpen ? 432 : 24;
-  const available = Math.max(150, size.width - left - right - (mobile ? 88 : 112));
+  const mobile = embedded || size.width < 768;
+  const left = embedded ? 0 : mobile ? 16 : dockCompact ? 100 : 276;
+  const right = embedded ? 0 : mobile ? 16 : sheetOpen ? 432 : 24;
+  const padPx = embedded ? 44 : mobile ? 88 : 112;
+  const available = Math.max(150, size.width - left - right - padPx);
   const focalLength = size.height / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)));
   const fitWidth = deviceSpan * (isTile ? 1.36 : 1.28) * focalLength / available;
+
+  const hasInitializedRef = useRef(false);
+  const pendingSnapRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
 
   const animRef = useRef<{
     active: boolean;
@@ -206,30 +224,179 @@ function CameraChoreographer({
   });
 
   useEffect(() => {
-    const scale = Math.max(0.88, Math.min(1.45, deviceSpan / 0.94));
+    const scale = Math.max(0.88, Math.min(1.55, deviceSpan / 0.94));
     const target = new THREE.Vector3(0, 0.12 + explode * 0.34, 0);
     const pos = new THREE.Vector3();
+    const heightScale = embedded ? 1.0 : Math.max(1, 790 / size.height);
+    let usedOrbitShift = false;
+
+    const placeOrbitCamera = (
+      azimDeg: number,
+      elevDeg: number,
+      radius: number,
+      targetY: number,
+    ) => {
+      usedOrbitShift = true;
+      const azim = THREE.MathUtils.degToRad(azimDeg);
+      const elev = THREE.MathUtils.degToRad(elevDeg);
+      const shift = embedded ? 0 : ((right - left) * 0.5 * radius) / focalLength;
+      target.set(shift * Math.cos(azim), targetY, -shift * Math.sin(azim));
+      pos.set(
+        target.x + Math.sin(azim) * Math.cos(elev) * radius,
+        target.y + Math.sin(elev) * radius,
+        target.z + Math.cos(azim) * Math.cos(elev) * radius,
+      );
+    };
 
     if (printBedMode) {
       target.set(0, 0.04, 0.04);
       pos.set(0.24, 3.12, 2.72);
+    } else if (form === "lantern") {
+      const hWorld = (dimensions.height || 142) * MM_TO_WORLD;
+      // Target at Y ≈ 0.68 world units so the 142mm dome clears the top Spark Bar with 55px+ margin
+      const baseTargetY = (68 / 142) * hWorld;
+      const shortViewportPad = embedded ? 1.0 : Math.max(1.0, 840 / Math.max(540, size.height));
+      // Full 142mm lantern occupies ~58-60% of viewport height with generous top/bottom chrome clearance
+      const fitH =
+        ((hWorld / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)))) /
+          (embedded ? 0.68 : 0.55)) *
+        shortViewportPad;
+      switch (cameraPreset) {
+        case "hero": {
+          // Azimuth 29°, elevation 13°, generous vertical FOV framing clearing Spark Bar & pagination
+          const r = Math.max(fitWidth * 0.85, fitH * (1 + explode * 0.34));
+          placeOrbitCamera(29, 13, r, baseTargetY + explode * 0.34);
+          break;
+        }
+        case "assembly": {
+          const r = Math.max(fitWidth * 0.92, fitH * 1.34);
+          placeOrbitCamera(32, 17, r, baseTargetY + Math.max(0.28, explode * 0.38));
+          break;
+        }
+        case "pcb": {
+          target.set(0, 0.25, 0);
+          pos.set(0, 2.85, 0.28);
+          break;
+        }
+        case "isometric": {
+          placeOrbitCamera(45, 30, Math.max(fitH * 1.12, 3.6), baseTargetY + explode * 0.3);
+          break;
+        }
+        case "scale": {
+          target.set(-0.08, baseTargetY * 0.85, 0);
+          pos.set(0.62, 2.05, 3.85);
+          break;
+        }
+      }
+    } else if (form === "gauge") {
+      const dWorld = (dimensions.width || 118) * MM_TO_WORLD;
+      const dialTargetY = dWorld * 0.52;
+      const fitH =
+        (dWorld / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)))) /
+        (embedded ? 0.72 : 0.62);
+      switch (cameraPreset) {
+        case "hero": {
+          // Frontal 17° when assembled; smoothly swings to 56° side 3/4 when explode > 0.15 so cobalt SG90 stands in open silhouette
+          const exBlend = THREE.MathUtils.smoothstep(explode, 0.12, 0.52);
+          const az = THREE.MathUtils.lerp(17, 56, exBlend);
+          const el = THREE.MathUtils.lerp(9, 18, exBlend);
+          const r = Math.max(
+            fitWidth * THREE.MathUtils.lerp(0.88, 1.34, exBlend),
+            fitH * (1 + exBlend * 0.36),
+          );
+          placeOrbitCamera(az, el, r, dialTargetY);
+          break;
+        }
+        case "assembly": {
+          // Dedicated crisp 3/4 side view (az=56°, el=18°) revealing every coaxial exploded layer including cobalt SG90 servo
+          const r = Math.max(fitWidth * 1.34, fitH * 1.36);
+          placeOrbitCamera(56, 18, r, dialTargetY);
+          break;
+        }
+        case "pcb": {
+          placeOrbitCamera(145, 18, fitH * 1.1, dialTargetY);
+          break;
+        }
+        case "isometric": {
+          placeOrbitCamera(42, 28, fitH * 1.16, dialTargetY);
+          break;
+        }
+        case "scale": {
+          target.set(-0.08, dialTargetY * 0.85, 0);
+          pos.set(0.42, 1.65, 3.15);
+          break;
+        }
+      }
+    } else if (form === "tray") {
+      const dWorld = (dimensions.width || 116) * MM_TO_WORLD;
+      const mugLift = trayMugPlaced ? 0.16 : 0;
+      const baseTargetY = 0.05 + mugLift;
+      // Pulled back ~16% (2.38 -> 2.78, +6% when mug placed) so mug rim clears Spark Bar & dish clears pagination dots
+      const baseDist = Math.max(
+        fitWidth * 1.08,
+        dWorld * (embedded ? 2.48 : 2.78) * (trayMugPlaced ? 1.06 : 1.0) * heightScale,
+      );
+      switch (cameraPreset) {
+        case "hero": {
+          // Azimuth -34°, elevation 44°, generous headroom for ceramic mug & clean bottom dish margin
+          placeOrbitCamera(-34, 44, baseDist * (1 + explode * 0.18), baseTargetY + explode * 0.22);
+          break;
+        }
+        case "assembly": {
+          placeOrbitCamera(-30, 28, baseDist * 1.1, 0.24 + explode * 0.12);
+          break;
+        }
+        case "pcb": {
+          target.set(0, 0.06, 0);
+          pos.set(0, 2.6, 0.08);
+          break;
+        }
+        case "isometric": {
+          placeOrbitCamera(-45, 35.26, baseDist * 1.04, baseTargetY + explode * 0.2);
+          break;
+        }
+        case "scale": {
+          target.set(-0.08, 0.08, 0.02);
+          pos.set(0.28, 2.35, 2.15);
+          break;
+        }
+      }
+    } else if (form === "wand") {
+      const lWorld = (dimensions.width || 148) * MM_TO_WORLD;
+      const baseDist = Math.max(fitWidth * 0.96, lWorld * (embedded ? 1.85 : 2.08) * heightScale);
+      switch (cameraPreset) {
+        case "hero": {
+          // Astra spec: Azimuth 36°, elevation 27° (with wand yawed -14°, nose points upper right)
+          placeOrbitCamera(36, 27, baseDist * (1 + explode * 0.16), 0.14 + explode * 0.08);
+          break;
+        }
+        case "assembly": {
+          placeOrbitCamera(34, 22, baseDist * 1.18, 0.16 + explode * 0.1);
+          break;
+        }
+        case "pcb": {
+          target.set(0, 0.12, 0);
+          pos.set(0, 2.85, 0.15);
+          break;
+        }
+        case "isometric": {
+          placeOrbitCamera(45, 35.26, baseDist * 1.08, 0.14 + explode * 0.08);
+          break;
+        }
+        case "scale": {
+          target.set(-0.08, 0.1, 0.02);
+          pos.set(0.45, 2.25, 2.35);
+          break;
+        }
+      }
     } else {
       switch (cameraPreset) {
         case "hero": {
-          // Keep the silhouette between the two arrow keys, even with Parts open.
-          // The curled ticket and mast sit at the back of the enclosure, above its center.
+          // Classic forms: keep silhouette cleanly framed between dock and sheet
           const distance = hasPaper ? 2.82 : hasAntenna ? 2.73 : isTile ? 2.78 : 2.57;
           const lift = hasPaper ? 0.30 : hasAntenna ? 0.26 : isTile ? 0.04 : 0.10;
-          const r = Math.max(fitWidth, distance * scale * Math.max(1, 790 / size.height));
-          const elev = (40 * Math.PI) / 180;
-          const azim = (26 * Math.PI) / 180;
-          const shift = (right - left) * 0.5 * r / focalLength;
-          target.set(shift * Math.cos(azim), lift + explode * 0.36, -shift * Math.sin(azim));
-          pos.set(
-            target.x + Math.sin(azim) * Math.cos(elev) * r,
-            target.y + Math.sin(elev) * r,
-            target.z + Math.cos(azim) * Math.cos(elev) * r,
-          );
+          const r = Math.max(fitWidth, distance * scale * heightScale * (embedded ? 0.84 : 1));
+          placeOrbitCamera(26, 40, r, lift + explode * 0.36);
           break;
         }
         case "isometric": {
@@ -250,7 +417,6 @@ function CameraChoreographer({
           break;
         }
         case "assembly": {
-          // Elevated 28° architectural exploded stack view keeping ALL 7 layers cleanly framed
           const lift = 0.14 + Math.max(0.38, explode * 0.54);
           const r = (2.74 + explode * 0.48) * scale;
           const elev = (27 * Math.PI) / 180;
@@ -272,12 +438,28 @@ function CameraChoreographer({
     }
 
     // Optically center the hero object in the open viewport when the right sheet is open
-    if (sheetOpen && (printBedMode || cameraPreset !== "hero")) {
+    if (!embedded && sheetOpen && !usedOrbitShift && (printBedMode || cameraPreset !== "hero")) {
       const viewDir = new THREE.Vector3().subVectors(target, pos).normalize();
-      const right = new THREE.Vector3().crossVectors(viewDir, new THREE.Vector3(0, 1, 0)).normalize();
+      const rightVec = new THREE.Vector3().crossVectors(viewDir, new THREE.Vector3(0, 1, 0)).normalize();
       const shift = printBedMode ? 0.46 : cameraPreset === "pcb" ? 0.32 : 0.28;
-      target.addScaledVector(right, shift);
-      pos.addScaledVector(right, shift);
+      target.addScaledVector(rightVec, shift);
+      pos.addScaledVector(rightVec, shift);
+    }
+
+    // Snap immediately on first valid layout so tall forms like Wane never appear mid-zoom from default box framing
+    if (!hasInitializedRef.current && size.width > 0 && size.height > 0) {
+      camera.position.copy(pos);
+      camera.lookAt(target);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(target);
+        controlsRef.current.update();
+        hasInitializedRef.current = true;
+        pendingSnapRef.current = null;
+      } else {
+        pendingSnapRef.current = { pos: pos.clone(), target: target.clone() };
+      }
+      animRef.current.active = false;
+      return;
     }
 
     const currentTarget = controlsRef.current
@@ -294,11 +476,21 @@ function CameraChoreographer({
       toTarget: target,
     };
   }, [
-    cameraPreset, printBedMode, sheetOpen, explode, deviceSpan, resetNonce, camera,
-    left, right, fitWidth, focalLength, hasPaper, hasAntenna, isTile, size.height,
+    form, dimensions.width, dimensions.depth, dimensions.height, trayMugPlaced,
+    cameraPreset, printBedMode, sheetOpen, embedded, explode, deviceSpan, resetNonce, camera,
+    left, right, fitWidth, focalLength, hasPaper, hasAntenna, isTile, size.width, size.height,
   ]);
 
   useFrame((_, delta) => {
+    if (pendingSnapRef.current && controlsRef.current) {
+      camera.position.copy(pendingSnapRef.current.pos);
+      controlsRef.current.target.copy(pendingSnapRef.current.target);
+      controlsRef.current.update();
+      pendingSnapRef.current = null;
+      hasInitializedRef.current = true;
+      return;
+    }
+
     const a = animRef.current;
     if (!a.active) return;
 
@@ -326,7 +518,7 @@ function CameraChoreographer({
       enableDamping
       dampingFactor={0.075}
       minDistance={0.65}
-      maxDistance={Math.max(5.6, fitWidth * 1.15)}
+      maxDistance={Math.max(8.5, fitWidth * 1.35)}
       maxPolarAngle={Math.PI * 0.495}
       onStart={() => {
         animRef.current.active = false;
@@ -408,10 +600,13 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
       activeDimensionDrag = null,
       partLabels,
       stageRef,
+      embedded = false,
+      backdropHex,
       onHoverPart,
       onSelectPart,
       onTurnEncoder,
       onPressKey,
+      onSimPatch,
       onCameraUserOrbit,
     },
     forwardedRef,
@@ -574,21 +769,24 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
     useImperativeHandle(forwardedRef, () => handleValue, [handleValue]);
     useImperativeHandle(stageRef, () => handleValue, [handleValue]);
 
-    const bgColor = TREATMENT_BG[renderTreatment] ?? "#E8E6E0";
+    const bgColor = backdropHex ?? (embedded ? "#F3F1EC" : TREATMENT_BG[renderTreatment] ?? "#E8E6E0");
     const showScaleProps =
-      !printBedMode && (cameraPreset === "scale" || renderTreatment === "desk");
+      !embedded && !printBedMode && (cameraPreset === "scale" || renderTreatment === "desk");
     const extraVerticalMm =
       (design.features?.hasThermalPaperSlot ? 28 : 0) +
       (design.features?.hasAntenna ? 44 : 0);
+    const isTallNonBox = design.form === "lantern" || design.form === "gauge";
     const deviceSpan =
       Math.max(
         design.dimensions.width,
         design.dimensions.depth,
-        design.dimensions.height * 1.65 + extraVerticalMm,
+        isTallNonBox
+          ? design.dimensions.height
+          : design.dimensions.height * 1.65 + extraVerticalMm,
       ) * MM_TO_WORLD;
 
     return (
-      <div className="relative h-full w-full select-none">
+      <div className="relative h-full w-full overflow-hidden select-none">
         <StageErrorBoundary design={design}>
           <Canvas
             shadows="percentage"
@@ -611,7 +809,7 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
               position={[0, -0.004, 0]}
             >
               <planeGeometry args={[18, 18]} />
-              <shadowMaterial transparent opacity={0.075} color="#4A453B" />
+              <shadowMaterial transparent opacity={0.055} color="#4A453B" />
             </mesh>
 
             {/* Studio Softbox HDRI Environment (Astra Relight Rig for Crisp Ceramic Contrast) */}
@@ -646,11 +844,20 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
               {/* Front soft bounce card */}
               <Lightformer
                 form="rect"
-                intensity={0.75}
+                intensity={0.82}
                 color="#F6F3EC"
-                scale={[5.0, 2.0, 1]}
+                scale={[5.0, 2.2, 1]}
                 position={[0, 0.8, 4.5]}
                 target={[0, 0, 0]}
+              />
+              {/* Warm lower bounce reflector so dark walnut bases & satin brass rings catch legible grain & highlights */}
+              <Lightformer
+                form="rect"
+                intensity={0.72}
+                color="#F3E4CC"
+                scale={[4.8, 2.2, 1]}
+                position={[-1.4, -0.6, 3.2]}
+                target={[0, 0.3, 0]}
               />
               {/* Overhead silk diffuser */}
               <Lightformer
@@ -675,7 +882,7 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
             {/* Primary soft key directional light */}
             <directionalLight
               position={[-2.2, 5.2, 2.0]}
-              intensity={1.38}
+              intensity={1.34}
               color="#FFF9F0"
               castShadow
               shadow-mapSize-width={2048}
@@ -688,7 +895,7 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
               shadow-camera-bottom={-2.2}
               shadow-bias={-0.0003}
               shadow-normalBias={0.014}
-              shadow-radius={4.5}
+              shadow-radius={5.5}
             />
 
             {/* Crisp cool rim directional light */}
@@ -697,17 +904,17 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
               intensity={0.52}
               color="#DFECFA"
             />
-            <hemisphereLight args={["#FAF8F3", "#C7C2B7", 0.34]} />
+            <hemisphereLight args={["#FAF8F3", "#DDD3C2", 0.42]} />
 
-            {/* Strong Localized Grounded Contact Shadows */}
+            {/* Tight Localized Grounded Contact Shadows hugging bases & feet cleanly */}
             <ContactShadows
-              position={[0, -0.002, 0]}
-              scale={3.6}
-              opacity={0.44}
-              blur={1.75}
-              far={0.62}
+              position={[0, -0.001, 0]}
+              scale={3.0}
+              opacity={0.26}
+              blur={1.35}
+              far={0.72}
               resolution={512}
-              color="#433E35"
+              color="#3D3830"
             />
 
             {/* Main Photorealistic Multi-Layer Hardware Assembly */}
@@ -725,6 +932,7 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
               onSelectPart={onSelectPart}
               onTurnEncoder={onTurnEncoder}
               onPressKey={onPressKey}
+              onSimPatch={onSimPatch}
               onInteractionStart={() => setKnobDragging(true)}
               onInteractionEnd={() => setKnobDragging(false)}
             />
@@ -739,10 +947,14 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
 
             {/* Smooth Camera Choreographer + OrbitControls */}
             <CameraChoreographer
+              form={design.form}
+              dimensions={design.dimensions}
+              trayMugPlaced={Boolean(sim.trayMugPlaced)}
               cameraPreset={cameraPreset}
               printBedMode={printBedMode}
               sheetOpen={sheetOpen}
               dockCompact={dockCompact}
+              embedded={embedded}
               isTile={design.form === "tile"}
               hasPaper={!!design.features?.hasThermalPaperSlot}
               hasAntenna={!!design.features?.hasAntenna}

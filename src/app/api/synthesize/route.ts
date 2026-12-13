@@ -41,7 +41,16 @@ type ResolvedProvider =
   | "claude-cli"
   | "codex-cli";
 
-const VALID_FORMS = new Set<FormFactorId>(["field", "desk", "dial", "tile"]);
+const VALID_FORMS = new Set<FormFactorId>([
+  "lantern",
+  "gauge",
+  "tray",
+  "wand",
+  "field",
+  "desk",
+  "dial",
+  "tile",
+]);
 const VALID_FINISHES = new Set<MaterialId>([
   "ceramic",
   "aluminum",
@@ -57,6 +66,10 @@ const VALID_THEMES = new Set<DeviceDesign["display"]["theme"]>([
   "beacon",
   "plinth",
   "loom",
+  "lantern",
+  "gauge",
+  "tray",
+  "wand",
   "lodestone",
   "chordling",
   "daybreak",
@@ -150,7 +163,15 @@ Turn the user's gadget idea into a buildable, bold, honest off-the-shelf hardwar
 
 Creative & anti-generic rules:
 - NEVER name anything "Side Quest" or "SQ-01".
-- Do NOT default every device to a generic ceramic rectangle with an OLED and a knob! Embrace screenless ambient light totems (display.enabled: false), one-button thermal paper printers (features.hasThermalPaperSlot: true), NFC wooden-token docks (features.hasNfcLandingPad: true), off-grid LoRa radios with antennas (features.hasAntenna: true), oiled-walnut e-paper monoliths, and smoked-polycarbonate exposed-PCB instruments.
+- Do NOT default every device to a rectangular box with an OLED and a knob! Detent supports ALL 8 distinct physical silhouettes — actively choose a non-box architectural form whenever it fits the concept better:
+  * "lantern" — Tall fluted opal ambient light/countdown/breath tower on a turned pedestal (Ø68–100mm × H110–185mm, nominal 78×78×142, wall 2.4; screenless; features.hasFlutedChimney: true, fluteCount: 16–48; uses neopixel-stick-8 / mpu6050-imu).
+  * "gauge" — Upright circular analog servo-needle instrument on folded brass feet (Ø100–155mm × D36–50mm, nominal 118×36×118, wall 2.4; screenless; features.hasServoNeedle: true, standAngleDeg: 0–18, gaugeUnitLabel, gaugeScaleMax; uses micro-servo-sg90).
+  * "tray" — Ultra-low concave landing dish, coaster, or valet tray with central optical eye and glowing inner bevel ring (Ø96–150mm × H16–28mm, nominal 116×116×16, wall 2.0; screenless; features.hasThermalRing: true, dishDepthMm: 2–6; uses mlx90614-ir-temp + neopixel-ring-24).
+  * "wand" — Ergonomic handheld tapered baton with an oblique dual-lens optical nose and vermilion thumb trigger (L128–180mm × grip 30–44mm × H24–36mm, nominal 148×36×28, wall 2.0; screenless; features.hasOpticalHead: true, headAngleDeg: 0–18; uses vl53l0x or tcs34725-color).
+  * "field" — Pocketable handheld instrument, off-grid LoRa radio (features.hasAntenna: true + lora-915-radio), or exposed-PCB synth deck.
+  * "desk" — Angled countertop wedge for e-paper monoliths or one-button 58mm thermal paper printers (features.hasThermalPaperSlot: true + thermal-printer-58mm).
+  * "dial" — Circular weighted rotary puck or NFC wooden-token dock (features.hasNfcLandingPad: true).
+  * "tile" — Slim magnetic wall/fridge slate or frosted mmWave ambient room stone (mmwave-24ghz-radar + features.hasAmbientLightMatrix: true).
 
 Use ONLY exact component IDs from this verified catalog:
 ${buildCatalogPromptSummary()}
@@ -158,9 +179,9 @@ ${buildCatalogPromptSummary()}
 Engineering rules:
 - If using m5stack-dial, set displayId: null, encoderId: null, keysId: null, audioId: null (it integrates screen, encoder, buzzer, RFID).
 - If using feather-esp32s3-tft, set displayId: null (it integrates a 240x135 color IPS + 3 buttons).
-- If display.enabled is false (screenless object), set displayId: null.
+- If display.enabled is false (screenless object), set displayId: null (unless using thermal-printer-58mm).
 - Never pair useMagnets: true with lsm303agr compass.
-- Keep enclosure dimensions large enough to clear active components (width 76–150, depth 52–130, height 15–56, wall 2.0–3.2).
+- Respect each form's realistic physical envelope (width 68–185, depth 30–155, height 14–185, wall 1.6–4.0): lanterns are tall (H 110–185, W=D 68–100), gauges are round upright dials (W=H 100–155, D 36–50 for SG90 clearance), trays are shallow circular dishes (W=D 96–150, H 16–28), and wands are elongated batons (W 128–180, D 30–44, H 24–36).
 
 Return JSON matching this shape:
 {
@@ -168,15 +189,15 @@ Return JSON matching this shape:
   "code": "XX–09",
   "categoryLabel": "UPPERCASE 2-3 WORD CATEGORY",
   "tagline": "One vivid sentence describing the physical object",
-  "form": "field" | "desk" | "dial" | "tile",
+  "form": "lantern" | "gauge" | "tray" | "wand" | "field" | "desk" | "dial" | "tile",
   "finish": "ceramic" | "aluminum" | "pla" | "polycarbonate" | "walnut",
-  "dimensions": { "width": 94, "depth": 94, "height": 34, "radius": 47, "wall": 2.8 },
+  "dimensions": { "width": 78, "depth": 78, "height": 142, "radius": 39, "wall": 2.4 },
   "sparkVibe": 1 | 2 | 3 | 4 | 5,
   "buildMode": "breakouts" | "custom-pcb",
   "display": {
     "enabled": false,
     "tech": "oled" | "eink" | "ips",
-    "theme": "touchstone" | "hearth" | "chit" | "beacon" | "plinth" | "loom" | "lodestone" | "chordling" | "daybreak" | "bloom" | "whyfinder" | "custom",
+    "theme": "lantern" | "gauge" | "tray" | "wand" | "touchstone" | "hearth" | "chit" | "beacon" | "plinth" | "loom" | "lodestone" | "chordling" | "daybreak" | "bloom" | "whyfinder" | "custom",
     "resolution": [128, 64],
     "headline": "SHORT UPPERCASE",
     "subline": "SHORT SUBLINE",
@@ -194,17 +215,28 @@ Return JSON matching this shape:
     "displayId": null,
     "encoderId": "stemma-encoder",
     "keysId": null,
-    "sensorIds": ["ntag215-pack", "neopixel-jewel"],
-    "audioId": "max98357a-speaker",
+    "sensorIds": ["neopixel-stick-8", "mpu6050-imu"],
+    "audioId": "drv2605l-haptic",
     "batteryId": "lipo-1200",
     "useMagnets": false
   },
   "features": {
     "hasAntenna": false,
     "hasThermalPaperSlot": false,
-    "hasNfcLandingPad": true,
+    "hasNfcLandingPad": false,
     "hasAmbientLightMatrix": true,
-    "ambientGlowHex": "#F5A65B"
+    "ambientGlowHex": "#FFE3AB",
+    "hasFlutedChimney": true,
+    "fluteCount": 32,
+    "hasServoNeedle": false,
+    "standAngleDeg": 12,
+    "hasThermalRing": false,
+    "dishDepthMm": 5.6,
+    "hasOpticalHead": false,
+    "headAngleDeg": 11,
+    "wallMounted": false,
+    "gaugeUnitLabel": "CM",
+    "gaugeScaleMax": 100
   },
   "productBrief": {
     "moment": "The real-life moment where a phone fails",
@@ -299,14 +331,45 @@ function sanitizeLlmDesign(
     raw.dimensions && typeof raw.dimensions === "object"
       ? (raw.dimensions as Record<string, unknown>)
       : {};
-  const width = Math.round(clamp(rawDims.width, 72, 160, fallback.dimensions.width));
-  const depth = Math.round(clamp(rawDims.depth, 48, 140, fallback.dimensions.depth));
-  const height = Math.round(clamp(rawDims.height, 14, 58, fallback.dimensions.height));
-  const maxR = Math.floor(Math.min(width, depth) / 2);
-  const radius = Math.round(
-    clamp(rawDims.radius, 2, maxR, Math.min(maxR, fallback.dimensions.radius))
-  );
-  const wall = Math.round(clamp(rawDims.wall, 1.8, 4.0, fallback.dimensions.wall) * 10) / 10;
+  let width = Math.round(clamp(rawDims.width, 68, 185, fallback.dimensions.width));
+  let depth = Math.round(clamp(rawDims.depth, 30, 155, fallback.dimensions.depth));
+  let height = Math.round(clamp(rawDims.height, 14, 185, fallback.dimensions.height));
+  let wall = Math.round(clamp(rawDims.wall, 1.6, 4.0, fallback.dimensions.wall) * 10) / 10;
+
+  if (form === "lantern") {
+    width = Math.round(clamp(rawDims.width, 68, 100, 78));
+    depth = width;
+    height = Math.round(clamp(rawDims.height, 110, 185, 142));
+    wall = Math.round(clamp(rawDims.wall, 1.8, 4.0, 2.4) * 10) / 10;
+  } else if (form === "gauge") {
+    width = Math.round(clamp(rawDims.width, 100, 155, 118));
+    height = width;
+    depth = Math.round(clamp(rawDims.depth, 36, 50, 36));
+    wall = Math.round(clamp(rawDims.wall, 1.8, 4.0, 2.4) * 10) / 10;
+  } else if (form === "tray") {
+    width = Math.round(clamp(rawDims.width, 96, 150, 116));
+    depth = width;
+    height = Math.round(clamp(rawDims.height, 16, 28, 16));
+    wall = Math.round(clamp(rawDims.wall, 1.6, 3.5, 2.0) * 10) / 10;
+  } else if (form === "wand") {
+    width = Math.round(clamp(rawDims.width, 128, 180, 148));
+    depth = Math.round(clamp(rawDims.depth, 30, 44, 36));
+    height = Math.round(clamp(rawDims.height, 24, 36, 28));
+    wall = Math.round(clamp(rawDims.wall, 1.6, 3.5, 2.0) * 10) / 10;
+  } else {
+    width = Math.round(clamp(rawDims.width, 72, 165, fallback.dimensions.width));
+    depth = Math.round(clamp(rawDims.depth, 48, 140, fallback.dimensions.depth));
+    height = Math.round(clamp(rawDims.height, 14, 64, fallback.dimensions.height));
+    wall = Math.round(clamp(rawDims.wall, 1.8, 4.0, fallback.dimensions.wall) * 10) / 10;
+  }
+
+  const maxR = Math.floor(Math.min(width, form === "gauge" ? height : depth) / 2);
+  const radius =
+    form === "lantern" || form === "gauge" || form === "tray"
+      ? Math.round(width / 2)
+      : Math.round(
+          clamp(rawDims.radius, 2, maxR, Math.min(maxR, fallback.dimensions.radius))
+        );
 
   const rawDisplay =
     raw.display && typeof raw.display === "object"
@@ -323,16 +386,22 @@ function sanitizeLlmDesign(
     validComponentId(rawModules.computeId, "compute", fallback.modules.computeId) ??
     "feather-esp32s3";
 
-  let displayId = displayEnabled
+  const requestedThermalPrinter = rawModules.displayId === "thermal-printer-58mm";
+  let displayId = requestedThermalPrinter
+    ? "thermal-printer-58mm"
+    : displayEnabled
     ? validComponentId(rawModules.displayId, "display", fallback.modules.displayId)
     : null;
+  const requestedServo =
+    rawModules.encoderId === "micro-servo-sg90" ||
+    (Array.isArray(rawModules.sensorIds) && rawModules.sensorIds.includes("micro-servo-sg90"));
   let encoderId = validComponentId(rawModules.encoderId, "controls", fallback.modules.encoderId);
   let keysId = validComponentId(rawModules.keysId, "controls", fallback.modules.keysId);
   let audioId = validComponentId(rawModules.audioId, "audio", fallback.modules.audioId);
   const batteryId = validComponentId(rawModules.batteryId, "power", fallback.modules.batteryId);
 
   if (encoderId && encoderId !== "stemma-encoder" && encoderId !== "bourns-pec11r") {
-    encoderId = fallback.modules.encoderId;
+    encoderId = encoderId === "micro-servo-sg90" ? null : fallback.modules.encoderId;
   }
   if (keysId && keysId !== "kailh-choc-keys") {
     keysId = null;
@@ -402,31 +471,104 @@ function sanitizeLlmDesign(
     raw.features && typeof raw.features === "object"
       ? (raw.features as Record<string, unknown>)
       : null;
-  const features: DistinctiveHardwareFeatures | undefined = rawFeatures
-    ? {
-        hasAntenna:
-          typeof rawFeatures.hasAntenna === "boolean"
-            ? rawFeatures.hasAntenna
-            : fallback.features?.hasAntenna,
-        hasThermalPaperSlot:
-          typeof rawFeatures.hasThermalPaperSlot === "boolean"
-            ? rawFeatures.hasThermalPaperSlot
-            : fallback.features?.hasThermalPaperSlot,
-        hasNfcLandingPad:
-          typeof rawFeatures.hasNfcLandingPad === "boolean"
-            ? rawFeatures.hasNfcLandingPad
-            : fallback.features?.hasNfcLandingPad,
-        hasAmbientLightMatrix:
-          typeof rawFeatures.hasAmbientLightMatrix === "boolean"
-            ? rawFeatures.hasAmbientLightMatrix
-            : fallback.features?.hasAmbientLightMatrix,
-        ambientGlowHex:
-          typeof rawFeatures.ambientGlowHex === "string" &&
-          /^#[0-9a-fA-F]{6}$/.test(rawFeatures.ambientGlowHex)
-            ? rawFeatures.ambientGlowHex
-            : fallback.features?.ambientGlowHex,
-      }
-    : fallback.features;
+  const mergedFeatures: DistinctiveHardwareFeatures = {
+    ...(fallback.features ?? {}),
+    ...(rawFeatures
+      ? {
+          hasAntenna:
+            typeof rawFeatures.hasAntenna === "boolean"
+              ? rawFeatures.hasAntenna
+              : fallback.features?.hasAntenna,
+          hasThermalPaperSlot:
+            typeof rawFeatures.hasThermalPaperSlot === "boolean"
+              ? rawFeatures.hasThermalPaperSlot
+              : fallback.features?.hasThermalPaperSlot,
+          hasNfcLandingPad:
+            typeof rawFeatures.hasNfcLandingPad === "boolean"
+              ? rawFeatures.hasNfcLandingPad
+              : fallback.features?.hasNfcLandingPad,
+          hasAmbientLightMatrix:
+            typeof rawFeatures.hasAmbientLightMatrix === "boolean"
+              ? rawFeatures.hasAmbientLightMatrix
+              : fallback.features?.hasAmbientLightMatrix,
+          ambientGlowHex:
+            typeof rawFeatures.ambientGlowHex === "string" &&
+            /^#[0-9a-fA-F]{6}$/.test(rawFeatures.ambientGlowHex)
+              ? rawFeatures.ambientGlowHex
+              : fallback.features?.ambientGlowHex,
+          wallMounted:
+            typeof rawFeatures.wallMounted === "boolean"
+              ? rawFeatures.wallMounted
+              : fallback.features?.wallMounted,
+          hasKidBumper:
+            typeof rawFeatures.hasKidBumper === "boolean"
+              ? rawFeatures.hasKidBumper
+              : fallback.features?.hasKidBumper,
+          hasServoNeedle:
+            typeof rawFeatures.hasServoNeedle === "boolean"
+              ? rawFeatures.hasServoNeedle
+              : fallback.features?.hasServoNeedle,
+          hasFlutedChimney:
+            typeof rawFeatures.hasFlutedChimney === "boolean"
+              ? rawFeatures.hasFlutedChimney
+              : fallback.features?.hasFlutedChimney,
+          hasOpticalHead:
+            typeof rawFeatures.hasOpticalHead === "boolean"
+              ? rawFeatures.hasOpticalHead
+              : fallback.features?.hasOpticalHead,
+          hasThermalRing:
+            typeof rawFeatures.hasThermalRing === "boolean"
+              ? rawFeatures.hasThermalRing
+              : fallback.features?.hasThermalRing,
+          fluteCount:
+            typeof rawFeatures.fluteCount === "number"
+              ? Math.round(clamp(rawFeatures.fluteCount, 16, 48, 32) / 4) * 4
+              : fallback.features?.fluteCount,
+          standAngleDeg:
+            typeof rawFeatures.standAngleDeg === "number"
+              ? Math.round(clamp(rawFeatures.standAngleDeg, 0, 18, 12))
+              : fallback.features?.standAngleDeg,
+          dishDepthMm:
+            typeof rawFeatures.dishDepthMm === "number"
+              ? Math.round(clamp(rawFeatures.dishDepthMm, 2, 6, 5.6) * 10) / 10
+              : fallback.features?.dishDepthMm,
+          headAngleDeg:
+            typeof rawFeatures.headAngleDeg === "number"
+              ? Math.round(clamp(rawFeatures.headAngleDeg, 0, 18, 11))
+              : fallback.features?.headAngleDeg,
+          gaugeUnitLabel:
+            typeof rawFeatures.gaugeUnitLabel === "string" &&
+            rawFeatures.gaugeUnitLabel.trim().length > 0
+              ? rawFeatures.gaugeUnitLabel.trim().toUpperCase().slice(0, 8)
+              : fallback.features?.gaugeUnitLabel,
+          gaugeScaleMax:
+            typeof rawFeatures.gaugeScaleMax === "number" &&
+            Number.isFinite(rawFeatures.gaugeScaleMax)
+              ? Math.round(clamp(rawFeatures.gaugeScaleMax, 10, 1000, 100))
+              : fallback.features?.gaugeScaleMax,
+        }
+      : {}),
+  };
+
+  if (form === "lantern") {
+    mergedFeatures.hasFlutedChimney = true;
+    mergedFeatures.fluteCount = mergedFeatures.fluteCount ?? 32;
+  } else if (form === "gauge" || requestedServo) {
+    mergedFeatures.hasServoNeedle = true;
+    mergedFeatures.standAngleDeg = mergedFeatures.standAngleDeg ?? 12;
+  } else if (form === "tray") {
+    mergedFeatures.hasThermalRing = true;
+    mergedFeatures.dishDepthMm = mergedFeatures.dishDepthMm ?? 5.6;
+  } else if (form === "wand") {
+    mergedFeatures.hasOpticalHead = true;
+    mergedFeatures.headAngleDeg = mergedFeatures.headAngleDeg ?? 11;
+  }
+  if (requestedThermalPrinter) {
+    mergedFeatures.hasThermalPaperSlot = true;
+  }
+
+  const features: DistinctiveHardwareFeatures | undefined =
+    Object.values(mergedFeatures).some((v) => v !== undefined) ? mergedFeatures : undefined;
 
   const sparkVibe = Math.round(
     clamp(raw.sparkVibe, 1, 5, fallback.sparkVibe)

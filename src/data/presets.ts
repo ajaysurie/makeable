@@ -1,9 +1,780 @@
 import type { DeviceDesign } from "@/types/hardware";
 
 export const STARTER_PRESETS: DeviceDesign[] = [
+  // ── 01 · WANE (LANTERN) ────────────────────────────────────────────────────
+  {
+    id: "wane",
+    code: "WN–01",
+    name: "Wane",
+    categoryLabel: "FLIP-OVER READING HOURGLASS",
+    tagline:
+      "A reading light that is its own hourglass — flip it and twenty minutes of warm light drain down the fluted glass until the room is dark.",
+    prompt:
+      "A flip-over bedside reading lantern with a 32-flute frosted opal chimney, turned oiled-walnut pedestal, knurled brass warmth band, 6-DoF flip IMU, and 8-LED RGBW warm light column that drains like luminous sand over twenty minutes.",
+    form: "lantern",
+    finish: "walnut",
+    dimensions: { width: 78, depth: 78, height: 142, radius: 39, wall: 2.4 },
+    sparkVibe: 1,
+    buildMode: "breakouts",
+    display: {
+      enabled: false,
+      tech: "oled",
+      theme: "lantern",
+      resolution: [128, 64],
+      headline: "WANE",
+      subline: "20 MIN LIGHT SAND",
+      accentHex: "#FF954B",
+    },
+    controls: {
+      hasEncoder: true,
+      encoderKnurled: true,
+      keyCount: 0,
+      keyLabels: [],
+      accentKeyIndex: 0,
+    },
+    modules: {
+      computeId: "xiao-esp32s3",
+      displayId: null,
+      encoderId: "stemma-encoder",
+      keysId: null,
+      sensorIds: ["neopixel-stick-8", "mpu6050-imu"],
+      audioId: null,
+      batteryId: "lipo-1200",
+      useMagnets: false,
+    },
+    features: {
+      hasFlutedChimney: true,
+      fluteCount: 32,
+      ambientGlowHex: "#FF954B",
+    },
+    world: "light",
+    galleryHook: "Flip to pour twenty minutes",
+    physicalTag: "FLUTED OPAL · FLIP IMU",
+    backdropHex: "#DDD4C5",
+    productBrief: {
+      moment:
+        "Bedtime reading, late-night wind-down, and quiet timers where warm page light drains away naturally instead of buzzing an alarm.",
+      ritual:
+        "Lift Wane by its walnut foot, turn it over, and set it down. The fluted column fills and starts sinking. Flip mid-run and time spent becomes time left, same as sand; twist the brass collar for warmth or lay it on its side to switch it off.",
+      antiFeatures: [
+        "No screen — ambient only",
+        "Zero phone app",
+        "Silent wind-down (no alarm chime)",
+      ],
+      capabilityIds: ["ambient-glow", "rotary-ring", "imu-compass", "offline-hermit"],
+      howItWorks: [
+        "An LSM6DS3TR-C 6-DoF accelerometer feels when you flip Wane upside down (reversing remaining time like real sand) or lay it sideways to sleep.",
+        "Warm-white RGBW NeoPixels stand vertically inside the 32-flute opal chimney, turning remaining minutes into three candles of soft 2200–3000K reading glow.",
+        "A STEMMA QT rotary encoder coupled to the knurled brass collar lets you trim color warmth without touching a menu.",
+        "Seeed XIAO ESP32S3 and a 1200mAh LiPo pack sit inside the Ø78mm walnut pedestal with USB-C recharging and a power-cut sleep switch.",
+      ],
+      shoppingSlots: [
+        {
+          slotId: "wn-mcu",
+          role: "Compact Pedestal Brain",
+          query: "XIAO ESP32S3",
+          preferredVendor: "any",
+          why: "Thumb-sized controller with integrated USB-C LiPo charging fits cleanly inside the Ø78mm walnut base.",
+          quantity: 1,
+          meshPartId: "mcu",
+        },
+        {
+          slotId: "wn-light",
+          role: "Warm RGBW Light Column",
+          query: "NeoPixel Stick 8 RGBW warm white",
+          preferredVendor: "adafruit",
+          why: "Dedicated warm-white LED channel gives a real 3000K page light and warm 1800K ember with zero harsh blue cast.",
+          quantity: 1,
+          meshPartId: "light-ring",
+        },
+        {
+          slotId: "wn-encoder",
+          role: "Brass Warmth Collar",
+          query: "STEMMA QT rotary encoder",
+          preferredVendor: "adafruit",
+          why: "24-detent rotary collar tunes candlelight warmth or pauses with a soft push.",
+          quantity: 1,
+          meshPartId: "encoder",
+        },
+        {
+          slotId: "wn-imu",
+          role: "Hourglass Flip Sensor",
+          query: "LSM6DS3TR-C IMU STEMMA QT",
+          preferredVendor: "adafruit",
+          why: "Senses 180° flip-to-pour reversals and lay-on-side power off over a single I2C cable.",
+          quantity: 1,
+          meshPartId: "sensor",
+        },
+        {
+          slotId: "wn-battery",
+          role: "1200mAh Pedestal LiPo",
+          query: "Lithium Ion Polymer Battery 1200mAh JST",
+          preferredVendor: "adafruit",
+          why: "Delivers roughly two weeks of nightly 20-minute reading sessions per USB-C charge when LED power is switched off in sleep.",
+          quantity: 1,
+          meshPartId: "battery",
+        },
+      ],
+    },
+    silkscreenTop: "WN–01 // WANE",
+    firmwareStack: "CircuitPython 9 (neopixel RGBW + adafruit_lsm6ds + seesaw)",
+    firmwareSnippet: `import board, time, neopixel
+from adafruit_seesaw import seesaw, rotaryio
+from adafruit_lsm6ds.lsm6ds3trc import LSM6DS3TRC
+
+i2c = board.I2C()
+imu = LSM6DS3TRC(i2c)
+enc = seesaw.Seesaw(i2c, addr=0x36)
+knob = rotaryio.IncrementalEncoder(enc)
+column = neopixel.NeoPixel(board.D11, 8, bpp=4, brightness=0.40)
+
+DURATION_S = 20 * 60
+remaining = DURATION_S
+warmth = 0.40
+last_pos = knob.position
+last_sign = 1
+
+while True:
+    ax, ay, az = imu.acceleration
+    if abs(az) < 3.0 and max(abs(ax), abs(ay)) > 7.5:
+        column.fill((0, 0, 0, 0))  # Laid on its side -> sleep
+        time.sleep(0.25)
+        continue
+
+    sign = 1 if az >= 0 else -1
+    if abs(az) > 7.5 and sign != last_sign:
+        last_sign = sign
+        remaining = DURATION_S - remaining if remaining < DURATION_S else DURATION_S
+
+    pos = knob.position
+    if pos != last_pos:
+        warmth = max(0.0, min(1.0, warmth + (pos - last_pos) * 0.05))
+        last_pos = pos
+
+    lit = int((remaining / DURATION_S) * 8)
+    for i in range(8):
+        if i < lit:
+            column[i] = (255, int(95 + warmth * 75), int(12 + warmth * 28), int(60 + warmth * 140))
+        else:
+            column[i] = (0, 0, 0, 0)
+    remaining = max(0.0, remaining - 0.1)
+    time.sleep(0.1)`,
+    printFilament: "PLA Matte",
+    printHoursEst: 4.8,
+    printGramsEst: 118,
+    honestLimits: [
+      "Idle drain: dark NeoPixels still draw ~1mA each. Add a MOSFET or power-switch pin to cut LED rail in sleep, or 8–32 idle LEDs flatten the LiPo in days.",
+      "Brightness: Wane gives about three candles of light — enough for a book page at 30cm, not a room. The last five minutes are for finishing a sentence, not a chapter.",
+      "Print the 32-flute chimney in clear PETG (vase mode / 2 perimeters) or translucent opal PLA so the inner light spine blurs into a continuous glow.",
+    ],
+    kidSafe: false,
+    synthesizedBy: "preset",
+  },
+
+  // ── 02 · OMEN (GAUGE) ──────────────────────────────────────────────────────
+  {
+    id: "omen",
+    code: "OM–02",
+    name: "Omen",
+    categoryLabel: "RAIN-WARNING BAROMETER NEEDLE",
+    tagline:
+      "A vintage-poise desk or entryway dial whose vermilion needle points to how many minutes you have before it rains — knock twice to ask.",
+    prompt:
+      "A screenless circular matte-ceramic and brass analog rain-warning gauge tilted 12 degrees on folded brass easel feet, with a physical SG90 needle sweeping a 7-station NOW to DRY rain scale, knock-to-wake IMU, and Wi-Fi Open-Meteo precipitation forecast.",
+    form: "gauge",
+    finish: "ceramic",
+    dimensions: { width: 118, depth: 36, height: 118, radius: 59, wall: 2.4 },
+    sparkVibe: 1,
+    buildMode: "breakouts",
+    display: {
+      enabled: false,
+      tech: "oled",
+      theme: "gauge",
+      resolution: [128, 64],
+      headline: "OMEN",
+      subline: "MINUTES UNTIL RAIN",
+      accentHex: "#D94B2B",
+    },
+    controls: {
+      hasEncoder: false,
+      encoderKnurled: false,
+      keyCount: 0,
+      keyLabels: [],
+      accentKeyIndex: 0,
+    },
+    modules: {
+      computeId: "xiao-esp32s3",
+      displayId: null,
+      encoderId: null,
+      keysId: null,
+      sensorIds: ["micro-servo-sg90", "mpu6050-imu"],
+      audioId: null,
+      batteryId: "lipo-1200",
+      useMagnets: false,
+    },
+    features: {
+      hasServoNeedle: true,
+      standAngleDeg: 12,
+      gaugeUnitLabel: "RAIN MIN",
+      gaugeScaleMax: 90,
+    },
+    world: "kinetic",
+    galleryHook: "Knock twice; rain in minutes",
+    physicalTag: "NO SCREEN · SERVO",
+    backdropHex: "#E8E5DA",
+    productBrief: {
+      moment:
+        "Grabbing your keys by the front door and knowing in one physical glance whether you need a coat — zero phone unlock, zero glowing pixels.",
+      ritual:
+        "Knock twice on Omen's bezel the way people tap an old brass barometer. The vermilion needle swings with a soft 0.3s whirr, checks live 15-minute precipitation from Open-Meteo, and settles on NOW · 15 · 30 · 45 · 60 · 90 · DRY while you put on your shoes.",
+      antiFeatures: [
+        "No screen — ambient only",
+        "Zero phone app or API key",
+        "Dead-silent between sweeps (PWM detach)",
+      ],
+      capabilityIds: ["wifi-glance", "imu-compass", "offline-hermit"],
+      howItWorks: [
+        "A TowerPro SG90 9g micro servo sits inside the concealed rear relief pocket and drives the balanced vermilion pointer across 7 crisp 25° stations (honest to an SG90's ~3° gear deadband).",
+        "An LSM6DS3TR-C accelerometer detects a crisp double-knock on the case so there is no visible button to mar the bezel.",
+        "XIAO ESP32S3 fetches free, keyless Open-Meteo minutely_15 precipitation over Wi-Fi, sweeps the pointer, and cuts PWM duty cycle so the servo never buzzes.",
+        "Folded 4mm brass easel feet tilt the dial 12° upward on a console table (or disappear cleanly in Wall Mount mode).",
+      ],
+      shoppingSlots: [
+        {
+          slotId: "om-mcu",
+          role: "Wi-Fi Barometer Brain",
+          query: "XIAO ESP32S3",
+          preferredVendor: "any",
+          why: "Fetches Open-Meteo minutely_15 rain timing over Wi-Fi and drives hardware 50Hz servo PWM.",
+          quantity: 1,
+          meshPartId: "mcu",
+        },
+        {
+          slotId: "om-servo",
+          role: "Physical Needle Actuator",
+          query: "SG90 micro servo",
+          preferredVendor: "adafruit",
+          why: "180° micro servo presses straight onto the pointer hub with no gears to print.",
+          quantity: 1,
+          meshPartId: "servo",
+        },
+        {
+          slotId: "om-knock",
+          role: "Double-Knock Wake Sensor",
+          query: "LIS3DH accelerometer",
+          preferredVendor: "adafruit",
+          why: "Hardware tap detection lets you knock twice on the housing like a barometer with zero visible buttons.",
+          quantity: 1,
+          meshPartId: "sensor",
+        },
+        {
+          slotId: "om-battery",
+          role: "1200mAh Standby LiPo",
+          query: "Lithium Ion Polymer Battery 1200mAh JST",
+          preferredVendor: "adafruit",
+          why: "With PWM detached between checks, lasts weeks on a shelf or runs corded over USB-C.",
+          quantity: 1,
+          meshPartId: "battery",
+        },
+      ],
+    },
+    silkscreenTop: "OM–02 // OMEN",
+    firmwareStack: "CircuitPython 9 (pwmio + adafruit_motor.servo + Open-Meteo minutely_15)",
+    firmwareSnippet: `import board, time, pwmio
+from adafruit_motor import servo
+from adafruit_lsm6ds.lsm6ds3trc import LSM6DS3TRC
+
+# 7 honest stations 25° apart: NOW · 15 · 30 · 45 · 60 · 90 · DRY
+STATIONS_DEG = [15, 40, 65, 90, 115, 140, 165]
+
+i2c = board.I2C()
+imu = LSM6DS3TRC(i2c)
+pwm = pwmio.PWMOut(board.D9, duty_cycle=0, frequency=50)
+needle = servo.Servo(pwm, min_pulse=500, max_pulse=2400)
+
+def point_rain_station(idx):
+    needle.angle = STATIONS_DEG[max(0, min(6, idx))]
+    time.sleep(0.55)
+    pwm.duty_cycle = 0  # Cut servo loose so it rests completely silent
+
+# Startup calibration sweep, then settle on "30 min"
+point_rain_station(2)
+while True:
+    ax, ay, az = imu.acceleration
+    if abs(az - 9.8) > 4.2:  # Knock detected on case
+        point_rain_station(0)
+        time.sleep(0.4)
+        point_rain_station(2)
+    time.sleep(0.05)`,
+    printFilament: "PLA Matte",
+    printHoursEst: 3.4,
+    printGramsEst: 92,
+    honestLimits: [
+      "Precision & sound: an SG90 has ~3° of deadband/gear slop and emits a brief 0.3s whirr per move — designed for 7 crisp rain stations, never a 60-division hairline scale.",
+      "Holding & power: wire a 4700µF reservoir capacitor across servo 5V/GND so startup current never browns out the MCU, and balance the needle (<2g) so it holds by gear friction once PWM cuts loose.",
+      "Keep rear case depth ≥36mm so the 34×16×31mm SG90 pocket, mounting ears, and 3-wire harness stay completely enclosed.",
+    ],
+    kidSafe: false,
+    synthesizedBy: "preset",
+  },
+
+  // ── 03 · MAGPIE (WAND) ─────────────────────────────────────────────────────
+  {
+    id: "magpie",
+    code: "MG–03",
+    name: "Magpie",
+    categoryLabel: "COLOR-STEALING MUSICAL WAND",
+    tagline:
+      "A wand that steals the color of whatever you touch it to, glows that color along its spine, and sings it back as a note.",
+    prompt:
+      "An ergonomic matte-ceramic handheld optical wand with an 11-degree oblique twin-lens nose housing a TCS34725 RGB color sensor and VL53L0X ToF ranger, a single vermilion thumb trigger, an 8-LED RGBW memory spine, and an I2S speaker that sings each stolen color as a musical note.",
+    form: "wand",
+    finish: "ceramic",
+    dimensions: { width: 148, depth: 36, height: 28, radius: 14, wall: 2.0 },
+    sparkVibe: 3,
+    buildMode: "breakouts",
+    display: {
+      enabled: false,
+      tech: "oled",
+      theme: "wand",
+      resolution: [128, 64],
+      headline: "MAGPIE",
+      subline: "STEAL COLOR · SING NOTE",
+      accentHex: "#F2572B",
+    },
+    controls: {
+      hasEncoder: false,
+      encoderKnurled: false,
+      keyCount: 1,
+      keyLabels: ["STEAL"],
+      accentKeyIndex: 0,
+    },
+    modules: {
+      computeId: "xiao-esp32s3",
+      displayId: null,
+      encoderId: null,
+      keysId: null,
+      sensorIds: ["tcs34725-color", "vl53l0x", "neopixel-stick-8"],
+      audioId: "max98357a-speaker",
+      batteryId: "lipo-500",
+      useMagnets: false,
+    },
+    features: {
+      hasOpticalHead: true,
+      headAngleDeg: 11,
+      ambientGlowHex: "#F2572B",
+    },
+    world: "field",
+    galleryHook: "Steal colors; sing them back",
+    physicalTag: "COLOR OPTICS · AUDIO",
+    backdropHex: "#DBE1DE",
+    productBrief: {
+      moment:
+        "Backyard color scavenger hunts with kids, sampling real-world pigments on a walk, or turning a bookshelf, sweater, and houseplant into an 8-note melody.",
+      ritual:
+        "Press Magpie's twin-lens nose against a leaf, a mug, or a rug and squeeze the vermilion thumb trigger. The nose flashes white, the next light along the shaft turns leaf-green, and the wand sings that green's note. Fill the spine, then squeeze in mid-air to play your stolen colors as a tune.",
+      antiFeatures: [
+        "No screen — ambient only",
+        "Zero phone app",
+        "Real speaker notes (never harsh piezo beeps)",
+      ],
+      capabilityIds: ["ambient-glow", "i2s-voice", "tof-laser", "offline-hermit"],
+      howItWorks: [
+        "TCS34725 carries its own white illumination LED and IR-blocking filter inside the oblique smoked nose shroud so it reads true surface pigment, not room light.",
+        "VL53L0X time-of-flight ranging distinguishes contact thefts (<15mm) from a mid-air trigger squeeze that plays back your collected melody.",
+        "An 8-LED NeoPixel Stick along the wand spine stores one glowing color slot per theft, visible from either side.",
+        "MAX98357A I2S amp + mini oval speaker in the tail maps stolen hue smoothly to musical pitch (red lowest, violet highest).",
+      ],
+      shoppingSlots: [
+        {
+          slotId: "mg-mcu",
+          role: "Wand Core Controller",
+          query: "XIAO ESP32S3",
+          preferredVendor: "any",
+          why: "Narrow 17.5mm board slides longitudinally inside the ribbed 36mm grip with USB-C at the tail.",
+          quantity: 1,
+          meshPartId: "mcu",
+        },
+        {
+          slotId: "mg-color",
+          role: "Illuminated Color Eye",
+          query: "TCS34725 RGB color sensor",
+          preferredVendor: "adafruit",
+          why: "Built-in white lamp + IR filter reads true surface color inside the 6mm optical shroud.",
+          quantity: 1,
+          meshPartId: "optics",
+        },
+        {
+          slotId: "mg-tof",
+          role: "Contact vs. Air Ranger",
+          query: "VL53L0X time of flight",
+          preferredVendor: "adafruit",
+          why: "Detects pressing the nose to an object vs. squeezing in mid-air to sing the whole stolen tune.",
+          quantity: 1,
+          meshPartId: "optics",
+        },
+        {
+          slotId: "mg-light",
+          role: "8-Color Memory Spine",
+          query: "NeoPixel Stick 8 RGBW",
+          preferredVendor: "adafruit",
+          why: "Eight glowing memory slots show every color you have stolen along the wand shaft.",
+          quantity: 1,
+          meshPartId: "light-ring",
+        },
+        {
+          slotId: "mg-audio",
+          role: "Musical Voice Speaker",
+          query: "MAX98357A I2S speaker",
+          preferredVendor: "adafruit",
+          why: "Plays warm harmonic synth notes mapped from hue to pitch instead of tinny buzzer beeps.",
+          quantity: 1,
+          meshPartId: "audio",
+        },
+        {
+          slotId: "mg-battery",
+          role: "500mAh Handle LiPo",
+          query: "Lithium Ion Polymer Battery 500mAh JST",
+          preferredVendor: "adafruit",
+          why: "Slim flat cell slides cleanly beneath the core inside the ergonomic grip.",
+          quantity: 1,
+          meshPartId: "battery",
+        },
+      ],
+    },
+    silkscreenTop: "MG–03 // MAGPIE",
+    firmwareStack: "CircuitPython 9 (adafruit_tcs34725 + adafruit_vl53l0x + audiobusio + neopixel)",
+    firmwareSnippet: `import board, digitalio, time, colorsys, neopixel
+import adafruit_tcs34725, adafruit_vl53l0x
+
+# Shift VL53L0X from 0x29 -> 0x30 via XSHUT so TCS34725 keeps fixed 0x29
+xshut = digitalio.DigitalInOut(board.D2)
+xshut.switch_to_output(value=False)
+time.sleep(0.05)
+xshut.value = True
+time.sleep(0.05)
+
+i2c = board.I2C()
+tof = adafruit_vl53l0x.VL53L0X(i2c)
+tof.set_address(0x30)
+eye = adafruit_tcs34725.TCS34725(i2c)
+spine = neopixel.NeoPixel(board.D11, 8, bpp=4, brightness=0.4)
+trigger = digitalio.DigitalInOut(board.D5)
+trigger.switch_to_input(pull=digitalio.Pull.UP)
+
+SCALE_HZ = [261.6, 293.7, 329.6, 392.0, 440.0, 523.3, 587.3, 659.3]
+palette = []
+
+while True:
+    if not trigger.value:
+        if tof.range < 35:  # Pressed against an object -> steal its color!
+            r, g, b = eye.color_rgb_bytes
+            hue, sat, val = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+            slot = len(palette) % 8
+            spine[slot] = (r, g, b, 8)
+            palette.append(SCALE_HZ[int(hue * (len(SCALE_HZ) - 1))])
+        time.sleep(0.28)
+    time.sleep(0.03)`,
+    printFilament: "PETG",
+    printHoursEst: 2.9,
+    printGramsEst: 68,
+    honestLimits: [
+      "Contact only: the TCS34725 color eye works within ~6mm inside its dark shroud — it cannot steal the sky, a far wall, or a glowing phone screen.",
+      "Missing colors: RGB LEDs cannot glow true brown, grey, or black — dark shades return warm amber or play a low percussion thunk without filling a slot.",
+      "VL53L0X and TCS34725 both default to I2C 0x29: wire VL53L0X XSHUT to D2 to reassign 0x30 at boot. Both 148mm halves pack cleanly in parallel Z rows on a 256×256mm bed.",
+    ],
+    kidSafe: false,
+    synthesizedBy: "preset",
+  },
+
+  // ── 04 · SIP (TRAY) ────────────────────────────────────────────────────────
+  {
+    id: "sip",
+    code: "SP–04",
+    name: "Sip",
+    categoryLabel: "THERMAL MUG LANDING DISH",
+    tagline:
+      "A stoneware-inspired dish that glows amber while your coffee is too hot, breathes warm white in your 130–145 °F sip window, and blinks at last call.",
+    prompt:
+      "An ultra-low 16mm concave matte-ceramic mug coaster and landing dish with a central open MLX90614 infrared underside eye, recessed 24-LED warm RGBW diffuser ring, quiet chime, and USB-C power with zero lithium battery under hot mugs.",
+    form: "tray",
+    finish: "ceramic",
+    dimensions: { width: 116, depth: 116, height: 16, radius: 58, wall: 2.0 },
+    sparkVibe: 2,
+    buildMode: "breakouts",
+    display: {
+      enabled: false,
+      tech: "oled",
+      theme: "tray",
+      resolution: [128, 64],
+      headline: "SIP",
+      subline: "130–145 °F WINDOW",
+      accentHex: "#FFB03E",
+    },
+    controls: {
+      hasEncoder: false,
+      encoderKnurled: false,
+      keyCount: 0,
+      keyLabels: [],
+      accentKeyIndex: 0,
+    },
+    modules: {
+      computeId: "xiao-esp32s3",
+      displayId: null,
+      encoderId: null,
+      keysId: null,
+      sensorIds: ["mlx90614-ir-temp", "neopixel-ring-24"],
+      audioId: "piezo-buzzer",
+      batteryId: null,
+      useMagnets: false,
+    },
+    features: {
+      hasThermalRing: true,
+      dishDepthMm: 5.6,
+      ambientGlowHex: "#FFB03E",
+    },
+    world: "surface",
+    galleryHook: "Catch the perfect sip",
+    physicalTag: "THERMAL · USB-C DISH",
+    backdropHex: "#E6DCD0",
+    productBrief: {
+      moment:
+        "Pouring morning coffee or oolong tea, getting pulled into work, and never again taking a scalding first sip or discovering an hour later your mug went cold.",
+      ritual:
+        "Pour, set your mug into Sip's shallow concave dish, and walk away. The recessed inner halo burns deep vermilion while too hot, breathes warm gold-white once when it enters your 130–145 °F window, and gives two soft blinks at last call. Lift the mug and it goes dark.",
+      antiFeatures: [
+        "No screen — ambient only",
+        "No lithium battery under a 180 °F mug (USB-C powered)",
+        "Contactless sensing (no wet probe to wipe)",
+      ],
+      capabilityIds: ["thermal-ir", "ambient-glow", "offline-hermit"],
+      howItWorks: [
+        "An MLX90614 contactless infrared eye looks upward through an open central chimney to measure both mug underside temperature and room temperature (detecting mug presence with no second sensor).",
+        "A 24-LED warm-white RGBW NeoPixel Ring nests under the inner bevel diffuser so light washes the ceramic dish with zero exposed LED dots.",
+        "USB-C power feeds the XIAO ESP32S3 and 24-LED ring cleanly with zero thermal risk to a lithium battery beneath hot ceramic.",
+        "A quiet piezo pip optionally marks the exact moment your drink drops into its drinking window.",
+      ],
+      shoppingSlots: [
+        {
+          slotId: "sp-mcu",
+          role: "Planar USB-C Controller",
+          query: "XIAO ESP32S3",
+          preferredVendor: "any",
+          why: "Low-profile 4.5mm controller fits flat inside the shallow 16mm dish and powers directly from USB-C.",
+          quantity: 1,
+          meshPartId: "mcu",
+        },
+        {
+          slotId: "sp-ir",
+          role: "Contactless IR Eye",
+          query: "MLX90614 IR temperature sensor",
+          preferredVendor: "adafruit",
+          why: "Reads mug underside heat and room ambient without touching liquid — knows when a mug lands with zero extra switch.",
+          quantity: 1,
+          meshPartId: "optics",
+        },
+        {
+          slotId: "sp-ring",
+          role: "24-LED Diffuser Halo",
+          query: "NeoPixel Ring 24 RGBW warm white",
+          preferredVendor: "adafruit",
+          why: "Dedicated warm-white LED channel creates the calm 'drink now' breath while amber signals too-hot or last call.",
+          quantity: 1,
+          meshPartId: "light-ring",
+        },
+      ],
+    },
+    silkscreenTop: "SP–04 // SIP",
+    firmwareStack: "CircuitPython 9 (adafruit_mlx90614 + neopixel RGBW + pwmio)",
+    firmwareSnippet: `import board, time, pwmio, neopixel
+import adafruit_mlx90614
+
+i2c = board.I2C()
+mlx = adafruit_mlx90614.MLX90614(i2c)
+ring = neopixel.NeoPixel(board.D11, 24, bpp=4, brightness=0.35)
+chime = pwmio.PWMOut(board.A2, frequency=2400, duty_cycle=0)
+chimed = False
+
+# Defaults calibrated for ceramic mug underside (~10-20°F cooler than liquid)
+while True:
+    obj_f = mlx.object_temperature * 9.0 / 5.0 + 32.0
+    amb_f = mlx.ambient_temperature * 9.0 / 5.0 + 32.0
+    if obj_f - amb_f < 6.0:
+        ring.fill((0, 0, 0, 0))          # Empty dish
+        chimed = False
+    elif obj_f > 145.0:
+        ring.fill((240, 62, 18, 0))      # Too hot — ember vermilion
+        chimed = False
+    elif obj_f >= 130.0:
+        ring.fill((255, 176, 52, 110))   # 130-145°F drinking window — warm gold
+        if not chimed:
+            chime.duty_cycle = 16000
+            time.sleep(0.08)
+            chime.duty_cycle = 0
+            chimed = True
+    else:
+        ring.fill((95, 195, 165, 20))    # Last call / cooling — soft sage
+    time.sleep(0.8)`,
+    printFilament: "PETG",
+    printHoursEst: 2.4,
+    printGramsEst: 64,
+    honestLimits: [
+      "What it measures: MLX90614 reads the mug's underside, which lags and runs 10–20 °F cooler than the drink. Vacuum-insulated steel and double-wall mugs read near room temperature and do not work.",
+      "Open IR eye: standard glass and acrylic block far-infrared completely, so the center aperture stays open above a raised drip rim (survives rings of drips, not a tipped mug).",
+      "USB-C only (no LiPo cell under a 180 °F mug) and print in PETG or mount under a drilled stoneware coaster with a cork thermal break.",
+    ],
+    kidSafe: false,
+    synthesizedBy: "preset",
+  },
+
+  // ── 05 · CHIT (DESK THERMAL PRINTER) ───────────────────────────────────────
+  {
+    id: "chit",
+    code: "CH–05",
+    name: "Chit",
+    categoryLabel: "ONE-BUTTON PAPER PRINTER",
+    tagline:
+      "Matte ceramic kitchen wedge with ONE giant vermilion key — press to print a tear-off daily mission, grocery stub, or love note.",
+    prompt:
+      "A screenless matte ceramic countertop printer with a top thermal receipt slot and a single satisfying vermilion mechanical switch that prints crisp ink-free paper tickets on demand.",
+    form: "desk",
+    finish: "ceramic",
+    dimensions: { width: 96, depth: 82, height: 52, radius: 8, wall: 2.8 },
+    sparkVibe: 3,
+    buildMode: "breakouts",
+    display: {
+      enabled: false,
+      tech: "oled",
+      theme: "chit",
+      resolution: [128, 64],
+      headline: "PRINT CHIT",
+      subline: "58MM THERMAL PAPER",
+      accentHex: "#FF5A1F",
+    },
+    controls: {
+      hasEncoder: false,
+      encoderKnurled: false,
+      keyCount: 1,
+      keyLabels: ["PRINT"],
+      accentKeyIndex: 0,
+    },
+    modules: {
+      computeId: "feather-esp32s3",
+      displayId: "thermal-printer-58mm",
+      encoderId: null,
+      keysId: "kailh-choc-keys",
+      sensorIds: [],
+      audioId: "piezo-buzzer",
+      batteryId: "lipo-2000",
+      useMagnets: false,
+    },
+    features: {
+      hasThermalPaperSlot: true,
+    },
+    world: "paper",
+    galleryHook: "Print a little ritual",
+    physicalTag: "THERMAL PAPER",
+    backdropHex: "#E9DED3",
+    productBrief: {
+      moment:
+        "Kitchen-counter clarity: turning vague intentions, errands, or morning surprises into a physical paper slip you actually carry.",
+      ritual:
+        "Tap the single vermilion key once while coffee brews. Chit chirps softly, feeds 7cm of warm 58mm paper out the top tear-bar, and gives you one crisp task, weather brief, or family prompt.",
+      antiFeatures: [
+        "No screen — ambient only",
+        "Zero phone app",
+      ],
+      capabilityIds: ["thermal-printer", "wifi-glance", "haptic-clicks"],
+      howItWorks: [
+        "ESP32-S3 wakes on key press, grabs the day's queued note/weather/prompt over Wi-Fi (or draws from an offline deck), and formats 32-column ESC/POS text.",
+        "UART TX streams bitmap headers and text straight into a 58mm mini thermal receipt printer — zero ink cartridges ever.",
+        "A piezo chirp confirms the tear-off is ready, then the MCU drops back to deep sleep.",
+      ],
+      shoppingSlots: [
+        {
+          slotId: "ch-mcu",
+          role: "Wi-Fi Ticket Controller",
+          query: "ESP32-S3 Feather",
+          preferredVendor: "adafruit",
+          why: "Fetches queued notes over Wi-Fi and drives the thermal printer over hardware UART.",
+          quantity: 1,
+          meshPartId: "mcu",
+        },
+        {
+          slotId: "ch-printer",
+          role: "58mm Thermal Printer",
+          query: "mini thermal receipt printer",
+          preferredVendor: "adafruit",
+          why: "Zero-ink ESC/POS receipt engine that mounts flush under the angled tear-bar.",
+          quantity: 1,
+          meshPartId: "display",
+        },
+        {
+          slotId: "ch-switch",
+          role: "Single Action Switch",
+          query: "Kailh Choc low profile switch",
+          preferredVendor: "adafruit",
+          why: "Confident tactile switch for the iconic solo vermilion PRINT key.",
+          quantity: 1,
+          meshPartId: "keys",
+        },
+        {
+          slotId: "ch-piezo",
+          role: "Confirmation Chirp",
+          query: "piezo buzzer",
+          preferredVendor: "adafruit",
+          why: "Crisp Casio-style double pip when a ticket finishes feeding.",
+          quantity: 1,
+          meshPartId: "audio",
+        },
+        {
+          slotId: "ch-power",
+          role: "High-Current 5V Supply",
+          query: "5V 2A USB power supply",
+          preferredVendor: "adafruit",
+          why: "Thermal printheads pull 1.5–2A bursts while heating paper for dark, legible inkless print.",
+          quantity: 1,
+          meshPartId: "battery",
+        },
+      ],
+    },
+    silkscreenTop: "CH–05 // CHIT",
+    firmwareStack: "CircuitPython 9 (adafruit_thermal_printer + wifi)",
+    firmwareSnippet: `import board, busio, digitalio, time
+import adafruit_thermal_printer
+
+uart = busio.UART(board.TX, board.RX, baudrate=19200)
+ThermalPrinter = adafruit_thermal_printer.get_printer_class(2.69)
+printer = ThermalPrinter(uart)
+
+btn = digitalio.DigitalInOut(board.D5)
+btn.switch_to_input(pull=digitalio.Pull.UP)
+
+while True:
+    if not btn.value:
+        printer.bold = True
+        printer.print("CHIT // TODAY'S ONE THING")
+        printer.bold = False
+        printer.print("Walk 15 min without your phone.\\n")
+        printer.feed(3)
+        time.sleep(1.5)
+    time.sleep(0.05)`,
+    printFilament: "PLA Matte",
+    printHoursEst: 4.8,
+    printGramsEst: 118,
+    honestLimits: [
+      "Thermal printheads spike to 1.5–2.0A while printing — power Chit from a 5V/2A USB-C wall adapter for crisp dark blacks (a small LiPo alone will print faint).",
+      "Leave a hinged top hatch so dropping in a fresh $1 58mm×30mm receipt roll takes 5 seconds without tools.",
+      "Thermal paper fades if left on a sunny car dashboard — perfect for daily chits, not 10-year archival records.",
+    ],
+    kidSafe: false,
+    synthesizedBy: "preset",
+  },
+
+  // ── 06 · TOUCHSTONE (DIAL NFC AUDIO DOCK) ──────────────────────────────────
   {
     id: "touchstone",
-    code: "TS–01",
+    code: "TS–06",
     name: "Touchstone",
     categoryLabel: "NFC AUDIO & STORY DOCK",
     tagline:
@@ -46,8 +817,13 @@ export const STARTER_PRESETS: DeviceDesign[] = [
       hasAmbientLightMatrix: true,
       ambientGlowHex: "#F5A65B",
     },
+    world: "sound",
+    galleryHook: "Drop a wooden story",
+    physicalTag: "NFC · AUDIO",
+    backdropHex: "#E0D5C4",
     productBrief: {
-      moment: "Screen-free bedtime stories, vinyl-like album rituals, and calm morning routines without unlocking a phone.",
+      moment:
+        "Screen-free bedtime stories, vinyl-like album rituals, and calm morning routines without unlocking a phone.",
       ritual:
         "Pick a carved wooden disc from the tray, set it onto the recessed brass ring, and watch the amber halo swell as audio begins. Lift the token to pause; twist the knurled bezel for volume.",
       antiFeatures: [
@@ -119,7 +895,7 @@ export const STARTER_PRESETS: DeviceDesign[] = [
         },
       ],
     },
-    silkscreenTop: "TS–01 // TOUCHSTONE",
+    silkscreenTop: "TS–06 // TOUCHSTONE",
     firmwareStack: "CircuitPython 9 (adafruit_pn532 + audiobusio I2S + neopixel)",
     firmwareSnippet: `import board, time, audiobusio, audiocore, neopixel
 from adafruit_pn532.i2c import PN532_I2C
@@ -158,146 +934,11 @@ while True:
     kidSafe: true,
     synthesizedBy: "preset",
   },
-  {
-    id: "chit",
-    code: "CH–02",
-    name: "Chit",
-    categoryLabel: "ONE-BUTTON PAPER PRINTER",
-    tagline:
-      "Matte ceramic kitchen wedge with ONE giant vermilion key — press to print a tear-off daily mission, grocery stub, or love note.",
-    prompt:
-      "A screenless matte ceramic countertop printer with a top thermal receipt slot and a single satisfying vermilion mechanical switch that prints crisp ink-free paper tickets on demand.",
-    form: "desk",
-    finish: "ceramic",
-    dimensions: { width: 96, depth: 82, height: 52, radius: 8, wall: 2.8 },
-    sparkVibe: 3,
-    buildMode: "breakouts",
-    display: {
-      enabled: false,
-      tech: "oled",
-      theme: "chit",
-      resolution: [128, 64],
-      headline: "PRINT CHIT",
-      subline: "58MM THERMAL PAPER",
-      accentHex: "#FF5A1F",
-    },
-    controls: {
-      hasEncoder: false,
-      encoderKnurled: false,
-      keyCount: 1,
-      keyLabels: ["PRINT"],
-      accentKeyIndex: 0,
-    },
-    modules: {
-      computeId: "feather-esp32s3",
-      displayId: null,
-      encoderId: null,
-      keysId: "kailh-choc-keys",
-      sensorIds: [],
-      audioId: "piezo-buzzer",
-      batteryId: "lipo-2000",
-      useMagnets: false,
-    },
-    features: {
-      hasThermalPaperSlot: true,
-    },
-    productBrief: {
-      moment: "Kitchen-counter clarity: turning vague intentions, errands, or morning surprises into a physical paper slip you actually carry.",
-      ritual:
-        "Tap the single vermilion key once while coffee brews. Chit chirps softly, feeds 7cm of warm 58mm paper out the top tear-bar, and gives you one crisp task, weather brief, or family prompt.",
-      antiFeatures: [
-        "No screen — ambient only",
-        "Zero phone app",
-      ],
-      capabilityIds: ["thermal-printer", "wifi-glance", "haptic-clicks"],
-      howItWorks: [
-        "ESP32-S3 wakes on key press, grabs the day's queued note/weather/prompt over Wi-Fi (or draws from an offline deck), and formats 32-column ESC/POS text.",
-        "UART TX streams bitmap headers and text straight into a 58mm mini thermal receipt printer — zero ink cartridges ever.",
-        "A piezo chirp confirms the tear-off is ready, then the MCU drops back to deep sleep.",
-      ],
-      shoppingSlots: [
-        {
-          slotId: "ch-mcu",
-          role: "Wi-Fi Ticket Controller",
-          query: "ESP32-S3 Feather",
-          preferredVendor: "adafruit",
-          why: "Fetches queued notes over Wi-Fi and drives the thermal printer over hardware UART.",
-          quantity: 1,
-          meshPartId: "mcu",
-        },
-        {
-          slotId: "ch-printer",
-          role: "58mm Thermal Printer",
-          query: "mini thermal receipt printer",
-          preferredVendor: "adafruit",
-          why: "Zero-ink ESC/POS receipt engine that mounts flush under the angled tear-bar.",
-          quantity: 1,
-          meshPartId: "display",
-        },
-        {
-          slotId: "ch-switch",
-          role: "Single Action Switch",
-          query: "Kailh Choc low profile switch",
-          preferredVendor: "adafruit",
-          why: "Confident tactile switch for the iconic solo vermilion PRINT key.",
-          quantity: 1,
-          meshPartId: "keys",
-        },
-        {
-          slotId: "ch-piezo",
-          role: "Confirmation Chirp",
-          query: "piezo buzzer",
-          preferredVendor: "adafruit",
-          why: "Crisp Casio-style double pip when a ticket finishes feeding.",
-          quantity: 1,
-          meshPartId: "audio",
-        },
-        {
-          slotId: "ch-power",
-          role: "High-Current 5V Supply",
-          query: "5V 2A USB power supply",
-          preferredVendor: "adafruit",
-          why: "Thermal printheads pull 1.5–2A bursts while heating paper for dark, legible inkless print.",
-          quantity: 1,
-          meshPartId: "battery",
-        },
-      ],
-    },
-    silkscreenTop: "CH–02 // CHIT",
-    firmwareStack: "CircuitPython 9 (adafruit_thermal_printer + wifi)",
-    firmwareSnippet: `import board, busio, digitalio, time
-import adafruit_thermal_printer
 
-uart = busio.UART(board.TX, board.RX, baudrate=19200)
-ThermalPrinter = adafruit_thermal_printer.get_printer_class(2.69)
-printer = ThermalPrinter(uart)
-
-btn = digitalio.DigitalInOut(board.D5)
-btn.switch_to_input(pull=digitalio.Pull.UP)
-
-while True:
-    if not btn.value:
-        printer.bold = True
-        printer.print("CHIT // TODAY'S ONE THING")
-        printer.bold = False
-        printer.print("Walk 15 min without your phone.\\n")
-        printer.feed(3)
-        time.sleep(1.5)
-    time.sleep(0.05)`,
-    printFilament: "PLA Matte",
-    printHoursEst: 4.8,
-    printGramsEst: 118,
-    honestLimits: [
-      "Thermal printheads spike to 1.5–2.0A while printing — power Chit from a 5V/2A USB-C wall adapter for crisp dark blacks (a small LiPo alone will print faint).",
-      "Leave a hinged top hatch so dropping in a fresh $1 58mm×30mm receipt roll takes 5 seconds without tools.",
-      "Thermal paper fades if left on a sunny car dashboard — perfect for daily chits, not 10-year archival records.",
-    ],
-    kidSafe: false,
-    synthesizedBy: "preset",
-  },
+  // ── 07 · BEACON (FIELD LORA PAGER) ─────────────────────────────────────────
   {
     id: "beacon",
-    code: "BC–03",
+    code: "BC–07",
     name: "Beacon",
     categoryLabel: "OFF-GRID LORA PAGER",
     tagline:
@@ -330,7 +971,7 @@ while True:
       displayId: "oled-13",
       encoderId: "stemma-encoder",
       keysId: "kailh-choc-keys",
-      sensorIds: ["lsm303agr"],
+      sensorIds: ["lsm303agr", "lora-915-radio"],
       audioId: "drv2605l-haptic",
       batteryId: "lipo-1200",
       useMagnets: false,
@@ -338,8 +979,13 @@ while True:
     features: {
       hasAntenna: true,
     },
+    world: "field",
+    galleryHook: "Find your people offline",
+    physicalTag: "LORA · FIELD",
+    backdropHex: "#D8DFDF",
     productBrief: {
-      moment: "Staying linked across ski slopes, national parks, and music festivals when cell towers disappear and batteries freeze.",
+      moment:
+        "Staying linked across ski slopes, national parks, and music festivals when cell towers disappear and batteries freeze.",
       ritual:
         "Twist the knurled dial to pick a preset check-in ('AT LIFT', 'MEET CAMP', 'ALL GOOD'), hit the vermilion SEND key, and feel a crisp double-thump when your sibling Beacon acknowledges 2 miles away.",
       antiFeatures: [
@@ -348,7 +994,7 @@ while True:
       ],
       capabilityIds: ["lora-offgrid", "imu-compass", "haptic-clicks", "rotary-ring"],
       howItWorks: [
-        "A 915MHz SX1262 LoRa radio transmits low-bandwidth encrypted text and RSSI pings miles across open terrain without cell service.",
+        "A 915MHz LoRa packet radio transmits low-bandwidth encrypted text and RSSI pings miles across open terrain without cell service.",
         "An LSM303AGR compass provides magnetic heading so you can orient toward camp or trail waypoints.",
         "DRV2605L haptics deliver silent pocket alerts when an incoming ping arrives even inside a ski jacket.",
       ],
@@ -358,7 +1004,7 @@ while True:
           role: "915MHz LoRa Radio Core",
           query: "LoRa ESP32 915",
           preferredVendor: "lilygo",
-          why: "Integrated ESP32-S3 + SX1262 915MHz LoRa transceiver + SMA antenna mount.",
+          why: "Integrated ESP32-S3 + 915MHz LoRa transceiver + SMA antenna mount.",
           quantity: 1,
           meshPartId: "mcu",
         },
@@ -409,11 +1055,11 @@ while True:
         },
       ],
     },
-    silkscreenTop: "BC–03 // BEACON",
+    silkscreenTop: "BC–07 // BEACON",
     firmwareStack: "Arduino / Meshtastic-compatible RadioLib SX1262",
     firmwareSnippet: `#include <RadioLib.h>
 
-SX1262 radio = new Module(8, 14, 12, 13); // LilyGO T3-S3 LoRa pins
+SX1262 radio = new Module(8, 14, 12, 13); // 915MHz LoRa SPI pins
 
 const char* PRESETS[] = {"AT TRAILHEAD", "MEET AT LIFT", "COFFEE BREAK", "ALL GOOD"};
 int idx = 0;
@@ -429,16 +1075,18 @@ void sendPing() {
     printHoursEst: 3.4,
     printGramsEst: 68,
     honestLimits: [
-      "NEVER power up or transmit on LoRa without the 915MHz SMA antenna screwed on — un-terminated RF can damage the SX1262 amplifier.",
+      "NEVER power up or transmit on LoRa without the 915MHz SMA antenna screwed on — un-terminated RF can damage the transceiver amplifier.",
       "915MHz is license-free ISM band in North America; use an 868MHz module if operating in Europe.",
       "Keep rear magnets off Beacon so the LSM303AGR compass stays true.",
     ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
+
+  // ── 08 · HEARTH (TILE MMWAVE PRESENCE TOTEM) ───────────────────────────────
   {
     id: "hearth",
-    code: "HR–04",
+    code: "HR–08",
     name: "Hearth",
     categoryLabel: "SCREENLESS RADAR TOTEM",
     tagline:
@@ -471,7 +1119,7 @@ void sendPing() {
       displayId: null,
       encoderId: null,
       keysId: null,
-      sensorIds: ["neopixel-jewel", "bme680"],
+      sensorIds: ["mmwave-24ghz-radar", "neopixel-jewel", "bme680"],
       audioId: "drv2605l-haptic",
       batteryId: "lipo-1200",
       useMagnets: true,
@@ -480,8 +1128,13 @@ void sendPing() {
       hasAmbientLightMatrix: true,
       ambientGlowHex: "#FA8231",
     },
+    world: "light",
+    galleryHook: "Let the room breathe",
+    physicalTag: "PRESENCE · LIGHT",
+    backdropHex: "#D5D0C8",
     productBrief: {
-      moment: "Making a studio, bedroom, or entryway feel gently alive — signaling stuffy air or pacing evening breath without a single pixel of text.",
+      moment:
+        "Making a studio, bedroom, or entryway feel gently alive — signaling stuffy air or pacing evening breath without a single pixel of text.",
       ritual:
         "Walk into the room and Hearth's 24GHz radar senses you through the frosted shell, blooming a warm hearth ember. If indoor air goes stale, its halo shifts to soft terracotta until you crack a window. Tap once for a 3-minute 6-BPM breathing wave.",
       antiFeatures: [
@@ -542,12 +1195,12 @@ void sendPing() {
         },
       ],
     },
-    silkscreenTop: "HR–04 // HEARTH",
-    firmwareStack: "ESPHome / Arduino ESP32 (LD2410 mmWave + FastLED RGBW + BME680)",
+    silkscreenTop: "HR–08 // HEARTH",
+    firmwareStack: "ESPHome / Arduino ESP32 (24GHz mmWave + FastLED RGBW + BME680)",
     firmwareSnippet: `#include <Adafruit_NeoPixel.h>
 
 Adafruit_NeoPixel glow(7, D2, NEO_GRBW + NEO_KHZ800);
-constexpr int RADAR_OUT_PIN = D3; // HLK-LD2410 presence output
+constexpr int RADAR_OUT_PIN = D3; // 24GHz mmWave presence output
 
 void setup() {
   pinMode(RADAR_OUT_PIN, INPUT);
@@ -567,151 +1220,18 @@ void loop() {
     printHoursEst: 2.9,
     printGramsEst: 62,
     honestLimits: [
-      "24GHz mmWave radar draws ~60mA continuously — run Hearth off a sleek USB-C wall cable for 24/7 presence or expect ~14 hours unplugged.",
+      "24GHz mmWave radar draws ~75mA continuously — run Hearth off a sleek USB-C wall cable for 24/7 presence or expect ~14 hours unplugged.",
       "Mount the BME680 near a bottom vent slot away from the LED matrix so warm LEDs never skew air temperature readings.",
       "24GHz radar can see through thin drywall — set max range gate to 2.5m in firmware to ignore hallway footsteps.",
     ],
     kidSafe: false,
     synthesizedBy: "preset",
   },
-  {
-    id: "plinth",
-    code: "PL–05",
-    name: "Plinth",
-    categoryLabel: "WALNUT E-PAPER MONOLITH",
-    tagline:
-      "Calm oiled-walnut e-paper focus wedge with a heavy brass detent dial and silent haptic ticks — runs months per charge.",
-    prompt:
-      "A warm oiled-walnut desk wedge with a glare-free 2.9-inch grayscale e-ink screen, heavy brass knurled rotary knob, and DRV2605L silent haptic clicks for setting deep-work blocks with your phone in another room.",
-    form: "desk",
-    finish: "walnut",
-    dimensions: { width: 128, depth: 62, height: 42, radius: 6, wall: 3.0 },
-    sparkVibe: 1,
-    buildMode: "breakouts",
-    display: {
-      enabled: true,
-      tech: "eink",
-      theme: "plinth",
-      resolution: [296, 128],
-      headline: "45:00 DEEP",
-      subline: "NO DISTRACTIONS",
-      accentHex: "#1F2937",
-    },
-    controls: {
-      hasEncoder: true,
-      encoderKnurled: true,
-      keyCount: 0,
-      keyLabels: [],
-      accentKeyIndex: 0,
-    },
-    modules: {
-      computeId: "feather-esp32s3",
-      displayId: "eink-29-wing",
-      encoderId: "stemma-encoder",
-      keysId: null,
-      sensorIds: [],
-      audioId: "drv2605l-haptic",
-      batteryId: "lipo-2000",
-      useMagnets: false,
-    },
-    productBrief: {
-      moment: "Leaving your phone in another room while keeping an heirloom, glare-free focus block right under your monitor.",
-      ritual:
-        "Twist the weighted brass dial in crisp 5-minute detents, push to commit, and feel one quiet haptic thump. E-paper shows remaining focus time like printed ink and gently double-taps your desk when the sprint completes.",
-      antiFeatures: [
-        "Zero phone app",
-        "Weeks of battery life",
-        "Zero soldering (plug & play)",
-      ],
-      capabilityIds: ["epaper-ink", "rotary-ring", "haptic-clicks", "offline-hermit"],
-      howItWorks: [
-        "2.9-inch grayscale e-Ink FeatherWing snaps directly onto the Feather with zero jumper wires and draws 0mA while holding the clock face.",
-        "STEMMA QT rotary encoder and DRV2605L haptic driver daisy-chain on a single plug-and-play I2C cable.",
-        "A 2000mAh LiPo tucked inside the walnut wedge powers months of daily deep-work blocks.",
-      ],
-      shoppingSlots: [
-        {
-          slotId: "pl-mcu",
-          role: "Main Feather Controller",
-          query: "ESP32-S3 Feather",
-          preferredVendor: "adafruit",
-          why: "Direct FeatherWing pin compatibility + ultra-low deep sleep + USB-C LiPo charging.",
-          quantity: 1,
-          meshPartId: "mcu",
-        },
-        {
-          slotId: "pl-eink",
-          role: "2.9\" E-Paper Wing",
-          query: "eInk e-paper display",
-          preferredVendor: "adafruit",
-          why: "Glare-free printed-ink contrast readable in direct window light.",
-          quantity: 1,
-          meshPartId: "display",
-        },
-        {
-          slotId: "pl-encoder",
-          role: "STEMMA Rotary Encoder",
-          query: "rotary encoder",
-          preferredVendor: "adafruit",
-          why: "Plug-and-play 24-detent twist and push-to-start focus control.",
-          quantity: 1,
-          meshPartId: "encoder",
-        },
-        {
-          slotId: "pl-haptic",
-          role: "Silent Desk Haptics",
-          query: "DRV2605L haptic",
-          preferredVendor: "adafruit",
-          why: "Crisp tactile clicks and quiet sprint-complete pulse instead of jarring beeps.",
-          quantity: 1,
-          meshPartId: "audio",
-        },
-        {
-          slotId: "pl-battery",
-          role: "2000mAh Long-Life LiPo",
-          query: "Lithium Ion Polymer Battery 2000mAh JST",
-          preferredVendor: "adafruit",
-          why: "Delivers 2–4 months of daily focus sessions between top-ups.",
-          quantity: 1,
-          meshPartId: "battery",
-        },
-      ],
-    },
-    silkscreenTop: "PL–05 // PLINTH",
-    firmwareStack: "CircuitPython 9 (adafruit_il0373 + seesaw + drv2605)",
-    firmwareSnippet: `import board, time
-from adafruit_seesaw import seesaw, rotaryio
-import adafruit_drv2605
 
-i2c = board.STEMMA_I2C()
-enc = seesaw.Seesaw(i2c, addr=0x37)  # A0 bridged
-knob = rotaryio.IncrementalEncoder(enc)
-haptic = adafruit_drv2605.DRV2605(i2c)
-
-minutes = 45
-last = knob.position
-while True:
-    pos = knob.position
-    if pos != last:
-        minutes = max(5, min(90, minutes + (pos - last) * 5))
-        last = pos
-        haptic.sequence[0] = adafruit_drv2605.Effect(1)  # crisp click
-        haptic.play()
-    time.sleep(0.03)`,
-    printFilament: "PLA Matte",
-    printHoursEst: 4.1,
-    printGramsEst: 92,
-    honestLimits: [
-      "E-ink refreshes take ~1.5 seconds; update once per minute rather than ticking every second.",
-      "Bridge A0 on the STEMMA encoder (0x36 → 0x37) to clear the Feather's onboard fuel gauge.",
-      "CNC-milled walnut shell is optional — wood-filled matte PLA prints the exact same wedge at home for $3.",
-    ],
-    kidSafe: false,
-    synthesizedBy: "preset",
-  },
+  // ── 09 · LOOM (FIELD POCKET SYNTH) ─────────────────────────────────────────
   {
     id: "loom",
-    code: "LM–06",
+    code: "LM–09",
     name: "Loom",
     categoryLabel: "EXPOSED-PCB SYNTH DECK",
     tagline:
@@ -749,8 +1269,13 @@ while True:
       batteryId: "lipo-500",
       useMagnets: false,
     },
+    world: "sound",
+    galleryHook: "Play four pocket chords",
+    physicalTag: "FOUR KEYS",
+    backdropHex: "#D4D6D0",
     productBrief: {
-      moment: "Jamming on rich lo-fi seventh chords on the couch or train in 3 seconds flat — zero DAW, zero Bluetooth lag, zero phone.",
+      moment:
+        "Jamming on rich lo-fi seventh chords on the couch or train in 3 seconds flat — zero DAW, zero Bluetooth lag, zero phone.",
       ritual:
         "Flip the physical power switch and Loom boots in 100ms. Tap the four hot-swap mechanical Choc keys to strum chord progressions while twisting the Bourns wheel to morph tape wobble, octave, and drum groove.",
       antiFeatures: [
@@ -812,7 +1337,7 @@ while True:
         },
       ],
     },
-    silkscreenTop: "LM–06 // LOOM",
+    silkscreenTop: "LM–09 // LOOM",
     firmwareStack: "CircuitPython 9 (synthio + audiobusio I2S)",
     firmwareSnippet: `import board, audiobusio, synthio, keypad
 
@@ -843,6 +1368,152 @@ while True:
     kidSafe: false,
     synthesizedBy: "preset",
   },
+
+  // ── 10 · PLINTH (DESK E-PAPER MONOLITH) ────────────────────────────────────
+  {
+    id: "plinth",
+    code: "PL–10",
+    name: "Plinth",
+    categoryLabel: "WALNUT E-PAPER MONOLITH",
+    tagline:
+      "Calm oiled-walnut e-paper focus wedge with a heavy brass detent dial and silent haptic ticks — runs months per charge.",
+    prompt:
+      "A warm oiled-walnut desk wedge with a glare-free 2.9-inch grayscale e-ink screen, heavy brass knurled rotary knob, and DRV2605L silent haptic clicks for setting deep-work blocks with your phone in another room.",
+    form: "desk",
+    finish: "walnut",
+    dimensions: { width: 128, depth: 62, height: 42, radius: 6, wall: 3.0 },
+    sparkVibe: 1,
+    buildMode: "breakouts",
+    display: {
+      enabled: true,
+      tech: "eink",
+      theme: "plinth",
+      resolution: [296, 128],
+      headline: "45:00 DEEP",
+      subline: "NO DISTRACTIONS",
+      accentHex: "#1F2937",
+    },
+    controls: {
+      hasEncoder: true,
+      encoderKnurled: true,
+      keyCount: 0,
+      keyLabels: [],
+      accentKeyIndex: 0,
+    },
+    modules: {
+      computeId: "feather-esp32s3",
+      displayId: "eink-29-wing",
+      encoderId: "stemma-encoder",
+      keysId: null,
+      sensorIds: [],
+      audioId: "drv2605l-haptic",
+      batteryId: "lipo-2000",
+      useMagnets: false,
+    },
+    world: "paper",
+    galleryHook: "Give focus physical weight",
+    physicalTag: "E-INK · DIAL",
+    backdropHex: "#EAE5D9",
+    productBrief: {
+      moment:
+        "Leaving your phone in another room while keeping an heirloom, glare-free focus block right under your monitor.",
+      ritual:
+        "Twist the weighted brass dial in crisp 5-minute detents, push to commit, and feel one quiet haptic thump. E-paper shows remaining focus time like printed ink and gently double-taps your desk when the sprint completes.",
+      antiFeatures: [
+        "Zero phone app",
+        "Weeks of battery life",
+        "Zero soldering (plug & play)",
+      ],
+      capabilityIds: ["epaper-ink", "rotary-ring", "haptic-clicks", "offline-hermit"],
+      howItWorks: [
+        "2.9-inch grayscale e-Ink FeatherWing snaps directly onto the Feather with zero jumper wires and draws 0mA while holding the clock face.",
+        "STEMMA QT rotary encoder and DRV2605L haptic driver daisy-chain on a single plug-and-play I2C cable.",
+        "A 2000mAh LiPo tucked inside the walnut wedge powers months of daily deep-work blocks.",
+      ],
+      shoppingSlots: [
+        {
+          slotId: "pl-mcu",
+          role: "Main Feather Controller",
+          query: "ESP32-S3 Feather",
+          preferredVendor: "adafruit",
+          why: "Direct FeatherWing pin compatibility + ultra-low deep sleep + USB-C LiPo charging.",
+          quantity: 1,
+          meshPartId: "mcu",
+        },
+        {
+          slotId: "pl-eink",
+          role: "2.9\" E-Paper Wing",
+          query: "eInk e-paper display",
+          preferredVendor: "adafruit",
+          why: "Glare-free printed-ink contrast readable in direct window light.",
+          quantity: 1,
+          meshPartId: "display",
+        },
+        {
+          slotId: "pl-encoder",
+          role: "STEMMA Rotary Encoder",
+          query: "rotary encoder",
+          preferredVendor: "adafruit",
+          why: "Plug-and-play 24-detent twist and push-to-start focus control.",
+          quantity: 1,
+          meshPartId: "encoder",
+        },
+        {
+          slotId: "pl-haptic",
+          role: "Silent Desk Haptics",
+          query: "DRV2605L haptic",
+          preferredVendor: "adafruit",
+          why: "Crisp tactile clicks and quiet sprint-complete pulse instead of jarring beeps.",
+          quantity: 1,
+          meshPartId: "audio",
+        },
+        {
+          slotId: "pl-battery",
+          role: "2000mAh Long-Life LiPo",
+          query: "Lithium Ion Polymer Battery 2000mAh JST",
+          preferredVendor: "adafruit",
+          why: "Delivers 2–4 months of daily focus sessions between top-ups.",
+          quantity: 1,
+          meshPartId: "battery",
+        },
+      ],
+    },
+    silkscreenTop: "PL–10 // PLINTH",
+    firmwareStack: "CircuitPython 9 (adafruit_il0373 + seesaw + drv2605)",
+    firmwareSnippet: `import board, time
+from adafruit_seesaw import seesaw, rotaryio
+import adafruit_drv2605
+
+i2c = board.STEMMA_I2C()
+enc = seesaw.Seesaw(i2c, addr=0x37)  # A0 bridged
+knob = rotaryio.IncrementalEncoder(enc)
+haptic = adafruit_drv2605.DRV2605(i2c)
+
+minutes = 45
+last = knob.position
+while True:
+    pos = knob.position
+    if pos != last:
+        minutes = max(5, min(90, minutes + (pos - last) * 5))
+        last = pos
+        haptic.sequence[0] = adafruit_drv2605.Effect(1)  # crisp click
+        haptic.play()
+    time.sleep(0.03)`,
+    printFilament: "PLA Matte",
+    printHoursEst: 4.1,
+    printGramsEst: 92,
+    honestLimits: [
+      "E-ink refreshes take ~1.5 seconds; update once per minute rather than ticking every second.",
+      "Bridge A0 on the STEMMA encoder (0x36 → 0x37) to clear the Feather's onboard fuel gauge.",
+      "CNC-milled walnut shell is optional — wood-filled matte PLA prints the exact same wedge at home for $3.",
+    ],
+    kidSafe: false,
+    synthesizedBy: "preset",
+  },
 ];
 
 export const DEFAULT_DESIGN: DeviceDesign = STARTER_PRESETS[0];
+
+export function getPresetById(id: string): DeviceDesign | undefined {
+  return STARTER_PRESETS.find((preset) => preset.id === id);
+}
