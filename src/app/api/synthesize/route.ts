@@ -25,9 +25,11 @@ interface SynthesizeRequestBody {
   dials?: VibeDialState;
   provider?: ByokSettings["provider"];
   apiKey?: string;
+  ollamaUrl?: string;
+  ollamaModel?: string;
 }
 
-type ResolvedProvider = "openai" | "anthropic" | "gemini";
+type ResolvedProvider = "openai" | "anthropic" | "gemini" | "ollama";
 
 const VALID_FORMS = new Set<FormFactorId>(["field", "desk", "dial", "tile"]);
 const VALID_FINISHES = new Set<MaterialId>([
@@ -60,9 +62,20 @@ const VALID_FILAMENTS = new Set<DeviceDesign["printFilament"]>([
 
 function resolveProviderAndKey(
   requestedProvider: ByokSettings["provider"] | undefined,
-  suppliedKey: string | undefined
-): { provider: ResolvedProvider; apiKey: string } | null {
+  suppliedKey: string | undefined,
+  ollamaUrl?: string,
+  ollamaModel?: string
+): { provider: ResolvedProvider; apiKey: string; baseUrl?: string; model?: string } | null {
   const cleanKey = suppliedKey?.trim() ?? "";
+
+  if (requestedProvider === "ollama") {
+    return {
+      provider: "ollama",
+      apiKey: cleanKey || "ollama",
+      baseUrl: (ollamaUrl?.trim() || process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
+      model: ollamaModel?.trim() || process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
+    };
+  }
 
   if (requestedProvider && requestedProvider !== "auto") {
     const envKey =
@@ -93,6 +106,14 @@ function resolveProviderAndKey(
   }
   if (process.env.GEMINI_API_KEY?.trim()) {
     return { provider: "gemini", apiKey: process.env.GEMINI_API_KEY.trim() };
+  }
+  if (process.env.OLLAMA_BASE_URL?.trim() || process.env.OLLAMA_MODEL?.trim()) {
+    return {
+      provider: "ollama",
+      apiKey: "ollama",
+      baseUrl: (process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
+      model: process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
+    };
   }
 
   return null;
@@ -550,14 +571,24 @@ async function callUpstreamLlm(
   provider: ResolvedProvider,
   apiKey: string,
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  options?: { baseUrl?: string; model?: string }
 ): Promise<string> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 18000);
+  const timeout = setTimeout(() => controller.abort(), provider === "ollama" ? 45000 : 18000);
 
   try {
-    if (provider === "openai") {
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    if (provider === "openai" || provider === "ollama") {
+      const baseUrl =
+        provider === "ollama"
+          ? (options?.baseUrl || "http://127.0.0.1:11434/v1").replace(/\/$/, "")
+          : (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "");
+      const model =
+        provider === "ollama"
+          ? options?.model || "qwen2.5:1.5b"
+          : process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+
+      const res = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -565,7 +596,7 @@ async function callUpstreamLlm(
         },
         signal: controller.signal,
         body: JSON.stringify({
-          model: "gpt-4o-mini",
+          model,
           temperature: 0.55,
           response_format: { type: "json_object" },
           messages: [
@@ -574,7 +605,7 @@ async function callUpstreamLlm(
           ],
         }),
       });
-      if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`${provider} HTTP ${res.status}`);
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
@@ -582,7 +613,8 @@ async function callUpstreamLlm(
     }
 
     if (provider === "anthropic") {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
+      const baseUrl = (process.env.ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com").replace(/\/$/, "");
+      const res = await fetch(`${baseUrl}/v1/messages`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -591,7 +623,7 @@ async function callUpstreamLlm(
         },
         signal: controller.signal,
         body: JSON.stringify({
-          model: "claude-3-5-haiku-latest",
+          model: process.env.ANTHROPIC_MODEL?.trim() || "claude-3-5-haiku-latest",
           max_tokens: 1500,
           system: systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
@@ -604,7 +636,8 @@ async function callUpstreamLlm(
       return data.content?.find((c) => c.type === "text")?.text ?? "";
     }
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const gemBase = (process.env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com").replace(/\/$/, "");
+    const url = `${gemBase}/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -644,12 +677,17 @@ export async function POST(request: Request) {
     body.dials
   );
 
-  const auth = resolveProviderAndKey(body.provider, body.apiKey);
+  const auth = resolveProviderAndKey(
+    body.provider,
+    body.apiKey,
+    body.ollamaUrl,
+    body.ollamaModel
+  );
   if (!auth) {
     return NextResponse.json({
       design: localFallback,
       mode: "local",
-      note: "Synthesized locally with Detent's verified hardware catalog (add an API key in Settings for cloud LLM synthesis).",
+      note: "Synthesized locally with Detent's verified hardware catalog (add an API key or run local Ollama for live LLM synthesis).",
     });
   }
 
@@ -663,7 +701,8 @@ export async function POST(request: Request) {
       auth.provider,
       auth.apiKey,
       buildSystemPrompt(),
-      userPrompt
+      userPrompt,
+      { baseUrl: auth.baseUrl, model: auth.model }
     );
     const parsed = extractJsonObject(rawText);
     if (!parsed) {

@@ -69,9 +69,10 @@ const ASPECTS: Array<{
 ];
 
 const PROVIDERS: Array<{ id: ByokSettings["provider"]; label: string }> = [
-  { id: "auto", label: "Auto-detect" },
+  { id: "auto", label: "Auto" },
+  { id: "ollama", label: "Ollama" },
   { id: "openai", label: "OpenAI" },
-  { id: "anthropic", label: "Anthropic" },
+  { id: "anthropic", label: "Claude" },
   { id: "gemini", label: "Gemini" },
 ];
 
@@ -372,7 +373,7 @@ export function RenderStudioTab({
           <div className="border-t border-[rgba(35,36,33,0.09)] px-3 py-3 flex flex-col gap-2.5 bg-[#fcfbf8]">
             <div>
               <label className="engraved-label block mb-1">Provider</label>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-5 gap-1">
                 {PROVIDERS.map((p) => {
                   const active = byok.provider === p.id;
                   return (
@@ -393,6 +394,32 @@ export function RenderStudioTab({
               </div>
             </div>
 
+            {byok.provider === "ollama" ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="engraved-label block mb-1">Ollama URL</label>
+                  <input
+                    type="text"
+                    value={byok.ollamaUrl ?? "http://127.0.0.1:11434/v1"}
+                    onChange={(e) =>
+                      onChangeByok({ ...byok, ollamaUrl: e.target.value })
+                    }
+                    className="instrument-well mono-num h-[30px] w-full px-2 text-[10.5px] text-[#232421] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="engraved-label block mb-1">Model</label>
+                  <input
+                    type="text"
+                    value={byok.ollamaModel ?? "qwen2.5:1.5b"}
+                    onChange={(e) =>
+                      onChangeByok({ ...byok, ollamaModel: e.target.value })
+                    }
+                    className="instrument-well mono-num h-[30px] w-full px-2 text-[10.5px] text-[#232421] outline-none"
+                  />
+                </div>
+              </div>
+            ) : (
             <div>
               <label
                 htmlFor="detent-byok-input"
@@ -428,10 +455,12 @@ export function RenderStudioTab({
               </div>
               <p className="mt-1 text-[10px] leading-[1.4] text-[#767770]">
                 Kept only in your browser state/localStorage and forwarded solely
-                to <span className="mono-num">/api/synthesize</span> and{" "}
+                to <span className="mono-num">/api/ideate</span>,{" "}
+                <span className="mono-num">/api/synthesize</span>, and{" "}
                 <span className="mono-num">/api/render-concept</span>.
               </p>
             </div>
+            )}
 
             <button
               type="button"

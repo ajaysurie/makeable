@@ -10,6 +10,9 @@ import React, {
 import dynamic from "next/dynamic";
 import {
   Camera,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   Eye,
   EyeOff,
@@ -19,12 +22,10 @@ import {
   Ruler,
   Undo2,
   Redo2,
-  Sparkles,
 } from "lucide-react";
 import type {
   ByokSettings,
   CameraPresetId,
-  CatalogComponent,
   DeviceDesign,
   DeviceSimulationState,
   RenderStudioSettings,
@@ -124,8 +125,9 @@ export default function DetentStudioPage() {
   const [prompt, setPrompt] = useState<string>("");
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [synthBadge, setSynthBadge] = useState<string | undefined>(undefined);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [sparkDeckOpen, setSparkDeckOpen] = useState(false);
-  const [dials, setDials] = useState<VibeDialState>(DEFAULT_VIBE_DIALS);
+  const [dials] = useState<VibeDialState>(DEFAULT_VIBE_DIALS);
 
   const [explode, setExplode] = useState<number>(0);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>("hero");
@@ -138,6 +140,15 @@ export default function DetentStudioPage() {
     null,
   );
   const [cleanView, setCleanView] = useState(false);
+  const [narrowStudio, setNarrowStudio] = useState(false);
+
+  useEffect(() => {
+    const narrow = window.matchMedia("(max-width: 959px)");
+    const sync = () => setNarrowStudio(narrow.matches);
+    sync();
+    narrow.addEventListener("change", sync);
+    return () => narrow.removeEventListener("change", sync);
+  }, []);
 
   const [ownedIds, setOwnedIds] = useState<string[]>([]);
   const [drawerItems, setDrawerItems] = useState<string[]>([]);
@@ -220,6 +231,7 @@ export default function DetentStudioPage() {
 
   const commitDesign = useCallback(
     (next: DeviceDesign, resetSim = false) => {
+      setBriefOpen(false);
       setDesign((prev) => {
         setHistoryPast((past) => [...past.slice(-24), prev]);
         setHistoryFuture([]);
@@ -299,7 +311,16 @@ export default function DetentStudioPage() {
 
   // Left dock auto-compacts when Studio Sheet opens unless user manually overrides
   const dockCompact =
-    dockCompactManual !== null ? dockCompactManual : sheetOpen;
+    dockCompactManual ?? (sheetOpen || narrowStudio);
+
+  const presetIndex = STARTER_PRESETS.findIndex((preset) => preset.id === design.id);
+  const canBrowse = !cleanView && !sparkDeckOpen && !printBedMode && !isSynthesizing &&
+    (!sheetOpen || (activeTab === "parts" && (!narrowStudio || dockCompact)));
+  const stageInsets = `${dockCompact ? "left-[100px]" : "left-[276px]"} max-md:left-4 ${
+    sheetOpen
+      ? dockCompact ? "right-[432px] max-md:hidden" : "right-[432px] max-[960px]:hidden"
+      : "right-6 max-md:right-4"
+  }`;
 
   // Handle tab transitions with smart camera choreography
   const handleSelectTab = useCallback((tab: StudioSheetTab) => {
@@ -329,6 +350,8 @@ export default function DetentStudioPage() {
       setExplode(0);
       setCameraPreset("hero");
       setSelectedPart(null);
+      setHoveredPart(null);
+      setInteractionToast(null);
       setSynthBadge(
         next.synthesizedBy && next.synthesizedBy !== "preset"
           ? next.synthesizedBy.toUpperCase()
@@ -337,10 +360,11 @@ export default function DetentStudioPage() {
       if (openLiveShop) {
         setActiveTab("parts");
         setSheetOpen(true);
+      } else if (sheetOpen && activeTab !== "parts") {
+        handleOpenChange(false);
       }
-      showInteraction(`LOADED · ${next.name.toUpperCase()}`);
     },
-    [commitDesign, showInteraction],
+    [activeTab, commitDesign, handleOpenChange, sheetOpen],
   );
 
   // Synthesize via /api/synthesize (LLM if key available, else rich local engine)
@@ -410,12 +434,11 @@ export default function DetentStudioPage() {
     [handleChangeDesign, showInteraction],
   );
 
-  // Shuffle to next curated blueprint
-  const handleShuffle = useCallback(() => {
-    const idx = STARTER_PRESETS.findIndex((p) => p.id === design.id);
-    const next = STARTER_PRESETS[(idx + 1) % STARTER_PRESETS.length];
-    handleSelectDesign(next);
-  }, [design.id, handleSelectDesign]);
+  const browsePreset = useCallback((direction: -1 | 1) => {
+    const count = STARTER_PRESETS.length;
+    const start = presetIndex < 0 && direction < 0 ? 0 : presetIndex;
+    handleSelectDesign(STARTER_PRESETS[(start + direction + count) % count]);
+  }, [handleSelectDesign, presetIndex]);
 
   // Direct on-device 3D encoder interaction!
   const handleTurnEncoder = useCallback(
@@ -487,12 +510,14 @@ export default function DetentStudioPage() {
 
   // Bidirectional 3D <-> BOM selection
   const handleSelectPartFrom3D = useCallback((part: MeshPartId | null) => {
+    // Let the pulse key change the light without covering the diffuser with the Parts sheet.
+    if (part === "keys" && design.display.theme === "hearth" && !sheetOpen) return;
     setSelectedPart(part);
     if (part) {
       setActiveTab("parts");
       setSheetOpen(true);
     }
-  }, []);
+  }, [design.display.theme, sheetOpen]);
 
   const handleSelectPartFromBom = useCallback(
     (meshPartId: string | null) => {
@@ -562,7 +587,7 @@ export default function DetentStudioPage() {
     [activeTab, explode],
   );
 
-  // Keyboard shortcuts (1-5 camera, E explode, Space photo mode, Esc close, Cmd/Ctrl+Z undo)
+  // Studio shortcuts stay out of editing fields and the discovery dialog.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -570,7 +595,15 @@ export default function DetentStudioPage() {
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.closest('[role="slider"], [role="spinbutton"], [role="combobox"], [role="tablist"]') ||
           target.isContentEditable);
+
+      if (e.defaultPrevented || e.isComposing) return;
+      if (sparkDeckOpen && e.key !== "Escape") {
+        if (!isInput && e.key.toLowerCase() === "d" && !e.metaKey && !e.ctrlKey) setSparkDeckOpen(false);
+        return;
+      }
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         if (!isInput) {
@@ -583,12 +616,19 @@ export default function DetentStudioPage() {
 
       if (e.key === "Escape") {
         if (sparkDeckOpen) setSparkDeckOpen(false);
+        else if (briefOpen) setBriefOpen(false);
         else if (sheetOpen) handleOpenChange(false);
         else if (cleanView) setCleanView(false);
         return;
       }
 
-      if (isInput) return;
+      if (isInput || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (canBrowse && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        if (!e.repeat) browsePreset(e.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
+      if (e.key === " " && target?.closest("button, summary")) return;
 
       if (e.key === " ") {
         e.preventDefault();
@@ -618,6 +658,9 @@ export default function DetentStudioPage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    briefOpen,
+    browsePreset,
+    canBrowse,
     cleanView,
     handleOpenChange,
     handleRedo,
@@ -626,6 +669,17 @@ export default function DetentStudioPage() {
     sheetOpen,
     sparkDeckOpen,
   ]);
+
+  useEffect(() => {
+    if (!briefOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!(event.target as Element).closest('#product-brief, [aria-controls="product-brief"]')) {
+        setBriefOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [briefOpen]);
 
   const activeToast = interactionToast ?? sim.lastInteractionLabel;
 
@@ -647,6 +701,7 @@ export default function DetentStudioPage() {
         renderTreatment={renderSettings.treatment}
         printBedMode={printBedMode}
         sheetOpen={sheetOpen}
+        dockCompact={dockCompact}
         hoveredPart={hoveredPart}
         selectedPart={selectedPart}
         activeDimensionDrag={activeDimensionDrag}
@@ -694,7 +749,7 @@ export default function DetentStudioPage() {
             <span className="font-display text-[15px] font-semibold tracking-[-0.04em] text-[#232421] leading-none">
               DETENT
             </span>
-            <span className="engraved-label mt-0.5 text-[8.5px]">
+            <span className="engraved-label mt-0.5 text-[8.5px] max-[1100px]:hidden">
               VIBE HARDWARE STUDIO
             </span>
           </span>
@@ -703,7 +758,7 @@ export default function DetentStudioPage() {
 
       {/* Top Centered Floating Ceramic Spark Bar */}
       <div
-        className={`fixed left-1/2 top-5 z-30 w-[min(680px,calc(100vw-320px))] -translate-x-1/2 transition-all duration-200 max-lg:w-[min(540px,calc(100vw-210px))] max-md:left-4 max-md:right-4 max-md:top-16 max-md:w-auto max-md:translate-x-0 ${
+        className={`fixed left-1/2 top-5 z-30 w-[min(680px,calc(100vw-400px))] -translate-x-1/2 transition-all duration-200 max-md:left-4 max-md:right-4 max-md:top-16 max-md:w-auto max-md:translate-x-0 ${
           cleanView
             ? "pointer-events-none -translate-y-4 opacity-0"
             : "translate-y-0 opacity-100"
@@ -717,7 +772,7 @@ export default function DetentStudioPage() {
           sparkVibe={design.sparkVibe}
           onSparkVibeChange={handleSparkVibeChange}
           onOpenSparkDeck={() => setSparkDeckOpen((o) => !o)}
-          onShuffle={handleShuffle}
+          onShuffle={() => browsePreset(1)}
           sparkDeckOpen={sparkDeckOpen}
           synthBadge={synthBadge}
         />
@@ -800,7 +855,32 @@ export default function DetentStudioPage() {
         />
       </aside>
 
-      {/* Editorial Product Caption (Lower-Left Free Space — switches to clean technical pill in Print Bed Mode) */}
+      {canBrowse && (
+        <nav
+          aria-label="Idea carousel"
+          className={`pointer-events-none fixed inset-y-0 z-10 flex items-center justify-between transition-[left,right] duration-300 ${stageInsets}`}
+        >
+          {([-1, 1] as const).map((direction) => {
+            const Icon = direction < 0 ? ChevronLeft : ChevronRight;
+            const label = direction < 0 ? "Previous idea" : "Next idea";
+            return (
+              <button
+                key={direction}
+                type="button"
+                aria-label={label}
+                aria-keyshortcuts={direction < 0 ? "ArrowLeft" : "ArrowRight"}
+                title={label + (direction < 0 ? " (←)" : " (→)")}
+                onClick={() => browsePreset(direction)}
+                className="tactile-key pointer-events-auto grid size-11 cursor-pointer place-items-center rounded-full text-[#4C4D48] hover:text-[#FA511B] max-md:size-9"
+              >
+                <Icon className="size-5" />
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* Stage caption and preset index share the space between the dock and sheet. */}
       {printBedMode ? (
         <div
           className={`pointer-events-none fixed bottom-[86px] z-10 transition-all duration-300 max-md:left-4 ${
@@ -819,66 +899,93 @@ export default function DetentStudioPage() {
           </div>
         </div>
       ) : (
-        <section
-          className={`pointer-events-none fixed bottom-[86px] z-10 transition-all duration-300 max-md:bottom-[86px] max-md:left-4 ${
-            dockCompact ? "left-[100px]" : "left-[276px]"
-          } ${cleanView ? "opacity-90" : "opacity-100"}`}
-        >
-          <div className="flex items-center gap-2">
-            <span className="mono-num text-[11px] font-medium tracking-[0.08em] text-[#62635D]">
-              {design.code}
-            </span>
-            <span className="text-[#232421]/25">/</span>
-            <span className="engraved-label">{design.categoryLabel}</span>
-            {design.buildMode === "custom-pcb" && (
-              <span className="rounded-full bg-[#FA511B]/12 px-2 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.06em] text-[#AA3108]">
-                Custom PCB
-              </span>
+        !cleanView && (
+          <div className={`pointer-events-none fixed bottom-[82px] z-20 @container transition-[left,right] duration-300 ${stageInsets}`}>
+            <section className="relative z-10 w-fit max-w-full @min-[540px]:max-w-[calc(100%-302px)] @min-[740px]:max-w-[calc(50%-152px)]">
+              <h1 className="font-display truncate text-[26px] font-semibold leading-tight tracking-[-0.045em] text-[#232421]">
+                {design.name}
+              </h1>
+              <div className="mono-num mt-1 text-[11px] text-[#62635D]">
+                {design.code} · <span className="font-medium text-[#347252]">${Math.round(analysis.activeTotalUsd)} BOM</span> · {analysis.readinessLabel}
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-expanded={briefOpen}
+                  aria-controls="product-brief"
+                  onClick={() => setBriefOpen((open) => !open)}
+                  className="pointer-events-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#232421]/10 bg-[#FCFBF8]/80 px-2.5 py-1 text-[11px] font-medium text-[#4C4D48] hover:bg-[#FCFBF8]"
+                >
+                  Why this works
+                  <ChevronDown className={`size-3 transition-transform ${briefOpen ? "rotate-180" : ""}`} />
+                </button>
+                {activeToast && (
+                  <span role="status" className="mono-num truncate text-[10px] text-[#AA3108]">{activeToast}</span>
+                )}
+              </div>
+              {briefOpen && (
+                <article id="product-brief" className="instrument-sheet studio-scroll pointer-events-auto absolute bottom-[calc(100%+12px)] left-0 max-h-[calc(100dvh-330px)] w-[min(395px,100cqw)] overflow-y-auto p-4 text-[12px] leading-relaxed text-[#4C4D48]">
+                  <div className="engraved-label mb-2">{design.categoryLabel} · {design.dimensions.width} × {design.dimensions.depth} × {design.dimensions.height} mm</div>
+                  {design.buildMode === "custom-pcb" && <p className="mb-2 font-medium text-[#AA3108]">Custom PCB</p>}
+                  <p className="text-[13px] text-[#232421]">{design.productBrief?.ritual ?? design.tagline}</p>
+                  {design.productBrief && (
+                    <>
+                      <h2 className="engraved-label mt-4 mb-1.5">Capabilities</h2>
+                      <ul className="list-disc space-y-1.5 pl-4 marker:text-[#347252]">
+                        {design.productBrief.howItWorks.map((line) => <li key={line}>{line}</li>)}
+                      </ul>
+                    </>
+                  )}
+                  {design.honestLimits.length > 0 && (
+                    <>
+                      <h2 className="engraved-label mt-4 mb-1.5">Physical limits</h2>
+                      <ul className="list-disc space-y-1.5 pl-4 marker:text-[#FA511B]">
+                        {design.honestLimits.map((line) => <li key={line}>{line}</li>)}
+                      </ul>
+                    </>
+                  )}
+                </article>
+              )}
+            </section>
+            {canBrowse && (
+              <div className="pointer-events-auto absolute bottom-0 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[#232421]/10 bg-[#FCFBF8]/95 py-1.5 pr-2 pl-4 shadow-sm @max-[540px]:bottom-[calc(100%+14px)] @min-[540px]:@max-[740px]:left-auto @min-[540px]:@max-[740px]:right-0 @min-[540px]:@max-[740px]:translate-x-0">
+                <span aria-live="polite" aria-atomic="true" className="flex items-center gap-2 whitespace-nowrap text-[12px] font-medium">
+                  {presetIndex >= 0 ? (
+                    <>
+                      <span className="mono-num text-[11px] text-[#62635D]">
+                        {String(presetIndex + 1).padStart(2, "0")} / {String(STARTER_PRESETS.length).padStart(2, "0")}
+                      </span>
+                      <span className="text-[#767770] @max-[304px]:hidden">·</span>
+                      <span className="@max-[304px]:hidden">{STARTER_PRESETS[presetIndex].name}</span>
+                    </>
+                  ) : "Browse ideas"}
+                </span>
+                <div className="flex items-center">
+                  {STARTER_PRESETS.map((preset, index) => (
+                    <button
+                      type="button"
+                      key={preset.id}
+                      aria-label={`Show ${preset.name}`}
+                      aria-current={index === presetIndex ? "true" : undefined}
+                      title={preset.name}
+                      onClick={() => { if (index !== presetIndex) handleSelectDesign(preset); }}
+                      className="group grid h-6 w-5 cursor-pointer place-items-center rounded-full"
+                    >
+                      <span className={`h-1.5 rounded-full transition-all ${index === presetIndex ? "w-3.5 bg-[#FA511B]" : "w-1.5 bg-[#C4C2BA] group-hover:bg-[#62635D]"}`} />
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
-          <h1 className="font-display mt-0.5 text-[34px] font-semibold leading-[1.05] tracking-[-0.055em] text-[#232421] max-md:text-[26px]">
-            {design.name}
-          </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-[#62635D]">
-            <span className="mono-num">
-              {design.dimensions.width} × {design.dimensions.depth} ×{" "}
-              {design.dimensions.height} MM
-            </span>
-            <span className="text-[#232421]/25">·</span>
-            <span className="mono-num font-medium text-[#347252]">
-              EST. ${Math.round(analysis.activeTotalUsd)} BOM
-            </span>
-            <span className="text-[#232421]/25">·</span>
-            <span>{analysis.readinessLabel}</span>
-          </div>
-
-          {/* Subtle interactive hardware cue + Product Brief pill */}
-          {!cleanView && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              {activeToast ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FA511B]/25 bg-[#F6F5F0]/90 px-2.5 py-1 font-mono text-[10px] font-medium tracking-[0.06em] text-[#AA3108] shadow-xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#FA511B]" />
-                  {activeToast}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#232421]/10 bg-[#F6F5F0]/75 px-2.5 py-1 text-[11px] text-[#62635D]">
-                  <Sparkles className="h-3 w-3 text-[#FA511B]" />
-                  {design.productBrief?.ritual ??
-                    "Twist the 3D dial or open Discover & Refine (D)"}
-                </span>
-              )}
-            </div>
-          )}
-        </section>
+        )
       )}
 
       {/* Bottom Camera Preset Strip */}
       <nav
         aria-label="Camera presets"
         className={`fixed bottom-[22px] z-20 transition-all duration-250 max-md:hidden ${
-          sheetOpen
-            ? "left-[calc(50%-180px)] -translate-x-1/2"
-            : "left-[276px]"
+          dockCompact ? "left-[100px]" : "left-[276px] max-[960px]:hidden"
         } ${
           cleanView
             ? "pointer-events-none translate-y-4 opacity-0"
@@ -898,14 +1005,14 @@ export default function DetentStudioPage() {
                   handleSelectCameraPreset(preset.id);
                 }}
                 title={`${preset.label} camera (${preset.keyNum})`}
-                className={`flex h-9 items-center gap-1.5 rounded-xl px-3 text-[11.5px] font-medium transition ${
+                className={`flex h-9 items-center gap-1.5 rounded-xl px-3 max-xl:px-2.5 text-[11.5px] font-medium transition ${
                   active
                     ? "bg-[#232421] text-[#FCFBF8] shadow-xs"
                     : "text-[#62635D] hover:bg-[#E7E5DF]/70 hover:text-[#232421]"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
-                <span>{preset.label}</span>
+                <span className="max-xl:sr-only">{preset.label}</span>
               </button>
             );
           })}
@@ -951,7 +1058,10 @@ export default function DetentStudioPage() {
         activeDesign={design}
         byok={byok}
         drawerItems={drawerItems}
-        onSelectDesign={handleSelectDesign}
+        onSelectDesign={(next, shop) => {
+          if (!shop && sheetOpen) handleOpenChange(false);
+          handleSelectDesign(next, shop);
+        }}
       />
     </main>
   );

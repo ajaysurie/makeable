@@ -1898,7 +1898,7 @@ export function HardwareModel({
                   widthMm={layout.ambientMatrix.w}
                   depthMm={layout.ambientMatrix.d}
                   baseGlowHex={design.features?.ambientGlowHex ?? "#FA8231"}
-                  encoderSteps={sim.encoderSteps}
+                  warmthStep={sim.encoderSteps + design.sparkVibe - 4}
                   isRunning={sim.isRunning}
                 />
               )}
@@ -2491,14 +2491,40 @@ function NfcLandingPad({
   );
 }
 
-/** Screenless frosted-opal light diffuser window over a live breathing 5×5 warm LED array */
+/** Bake the light falloff once. Each emitter has a hot core and a wider overlapping halo. */
+function createDiffuserTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 640;
+  const ctx = canvas.getContext("2d")!;
+  const pitch = canvas.width / 5;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 5; col++) {
+      const x = (col + 0.5) * pitch;
+      const y = (row + 0.5) * pitch;
+      const radius = pitch * 0.83;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      glow.addColorStop(0, "#fffdeaff");
+      glow.addColorStop(0.16, "#fff2caff");
+      glow.addColorStop(0.34, "#ffda88ed");
+      glow.addColorStop(0.55, "#ffad4e88");
+      glow.addColorStop(0.8, "#ff91382e");
+      glow.addColorStop(1, "#ff913800");
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 function AmbientLightMatrix({
   position,
   tiltRad,
   widthMm,
   depthMm,
   baseGlowHex,
-  encoderSteps,
+  warmthStep,
   isRunning,
 }: {
   position: [number, number, number];
@@ -2506,142 +2532,49 @@ function AmbientLightMatrix({
   widthMm: number;
   depthMm: number;
   baseGlowHex: string;
-  encoderSteps: number;
+  warmthStep: number;
   isRunning: boolean;
 }) {
-  const ledMeshRef = useRef<THREE.InstancedMesh>(null);
-  const diffuserMatRef = useRef<THREE.MeshPhysicalMaterial>(null);
-
   const w = widthMm * MM_TO_WORLD;
   const d = depthMm * MM_TO_WORLD;
+  const field = useMemo(createDiffuserTexture, []);
+  useEffect(() => () => field.dispose(), [field]);
 
-  // Curated warm Kelvin palette shifted live by turning the rotary encoder
-  const warmPalette = useMemo(
-    () => [
-      new THREE.Color("#E8531A"), // 1800K Deep Ember
-      new THREE.Color(baseGlowHex), // Default Hearth Warmth
-      new THREE.Color("#F7A23B"), // 2400K Candle Honey
-      new THREE.Color("#FAC568"), // 2800K Golden Dawn
-      new THREE.Color("#F2D99B"), // 3200K Soft Linen
-    ],
-    [baseGlowHex],
-  );
-  const scratchColor = useMemo(() => new THREE.Color(), []);
-  const scratchDummy = useMemo(() => new THREE.Object3D(), []);
+  const lens = useRef<THREE.MeshStandardMaterial>(null);
+  const lights = useRef<THREE.MeshBasicMaterial>(null);
+  const warmth = useMemo(() => {
+    const palette = ["#ff783e", "#ffa758", "#ffcb82", "#fff8dd", "#ffdaaa"];
+    const step = THREE.MathUtils.euclideanModulo(warmthStep + (isRunning ? 3 : 1), palette.length);
+    return new THREE.Color(palette[step]);
+  }, [warmthStep, isRunning]);
 
-  const ledCoords = useMemo(() => {
-    const pts: Array<{ x: number; z: number; dist: number; phase: number }> = [];
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 5; c++) {
-        const nx = (c - 2) / 2;
-        const nz = (r - 2) / 2;
-        pts.push({
-          x: nx * w * 0.34,
-          z: nz * d * 0.34,
-          dist: Math.hypot(nx, nz),
-          phase: r * 0.65 + c * 0.45,
-        });
-      }
-    }
-    return pts;
-  }, [w, d]);
-
-  // Seed static positions for the 5×5 internal LED emitter nodes
-  useEffect(() => {
-    const mesh = ledMeshRef.current;
-    if (!mesh) return;
-    ledCoords.forEach((pt, idx) => {
-      scratchDummy.position.set(pt.x, -0.0025, pt.z);
-      scratchDummy.scale.set(1, 1, 1);
-      scratchDummy.updateMatrix();
-      mesh.setMatrixAt(idx, scratchDummy.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-  }, [ledCoords, scratchDummy]);
-
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime();
-    // Knob steps smoothly sweep warmth & brightness
-    const normShift = (((encoderSteps % 10) + 10) % 10) / 10;
-    const pFloat = normShift * (warmPalette.length - 1);
-    const idxA = Math.floor(pFloat);
-    const idxB = Math.min(warmPalette.length - 1, idxA + 1);
-    const frac = pFloat - idxA;
-
-    scratchColor.copy(warmPalette[idxA]).lerp(warmPalette[idxB], frac);
-
-    const breathe = 0.72 + 0.28 * Math.sin(t * (isRunning ? 2.1 : 1.15));
-    const brightnessGain = 0.75 + normShift * 0.55;
-
-    if (diffuserMatRef.current) {
-      diffuserMatRef.current.emissive.copy(scratchColor);
-      diffuserMatRef.current.emissiveIntensity = 0.88 * breathe * brightnessGain;
-    }
-
-    const mesh = ledMeshRef.current;
-    if (mesh) {
-      for (let i = 0; i < ledCoords.length; i++) {
-        const pt = ledCoords[i];
-        const radial = Math.max(0.35, 1.05 - pt.dist * 0.34);
-        const ripple = 0.85 + 0.15 * Math.sin(t * 2.2 + pt.phase);
-        const s = (0.95 + 0.25 * breathe * ripple) * radial;
-        scratchDummy.position.set(pt.x, -0.0002, pt.z);
-        scratchDummy.scale.set(s, 1, s);
-        scratchDummy.updateMatrix();
-        mesh.setMatrixAt(i, scratchDummy.matrix);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.color.copy(scratchColor);
-      mat.emissive.copy(scratchColor);
-      mat.emissiveIntensity = 3.2 * breathe * brightnessGain;
-    }
+  useFrame(({ clock }, delta) => {
+    if (!lights.current || !lens.current) return;
+    const breath = Math.sin(clock.elapsedTime * (isRunning ? 1.15 : 0.63));
+    lights.current.color.lerp(warmth, 1 - Math.exp(-delta * 6));
+    lights.current.opacity = 0.94 + 0.055 * breath;
+    lens.current.emissiveIntensity = 0.55 + 0.12 * breath;
   });
-
-  const ledRadius = Math.min(w, d) * 0.058;
 
   return (
     <group position={position} rotation={[tiltRad, 0, 0]}>
-      {/* Recessed precision bezel surround */}
       <mesh position={[0, -0.004, 0]} receiveShadow>
-        <boxGeometry args={[w + 0.024, 0.014, d + 0.024]} />
-        <meshStandardMaterial color="#272623" roughness={0.58} metalness={0.22} />
+        <boxGeometry args={[w + 0.018, 0.014, d + 0.018]} />
+        <meshStandardMaterial color="#84705A" roughness={0.45} metalness={0.42} />
       </mesh>
-
-      {/* Dark internal light-chamber backing */}
-      <mesh position={[0, -0.006, 0]}>
-        <boxGeometry args={[w - 0.004, 0.006, d - 0.004]} />
-        <meshStandardMaterial color="#191614" roughness={0.92} />
-      </mesh>
-
-      {/* 5×5 Warm LED Emitter Array softly visible behind the frosted opal lens */}
-      <instancedMesh ref={ledMeshRef} args={[undefined, undefined, 25]}>
-        <cylinderGeometry args={[ledRadius, ledRadius, 0.005, 16]} />
-        <meshStandardMaterial
-          color={baseGlowHex}
-          emissive={baseGlowHex}
-          emissiveIntensity={2.0}
-          roughness={0.3}
-          toneMapped={false}
-        />
-      </instancedMesh>
-
-      {/* Frosted-Opal Diffuser Window sitting flush in bezel, softly revealing 5×5 warm LED glow */}
-      <mesh position={[0, 0.0034, 0]} receiveShadow>
+      <mesh position={[0, 0.0034, 0]}>
         <boxGeometry args={[w, 0.005, d]} />
-        <meshPhysicalMaterial
-          ref={diffuserMatRef}
-          color="#FFF3DF"
+        <meshStandardMaterial
+          ref={lens}
+          color="#935632"
           emissive={baseGlowHex}
-          emissiveIntensity={0.85}
-          roughness={0.42}
-          metalness={0.0}
-          transparent
-          opacity={0.72}
-          transmission={0.28}
-          clearcoat={0.25}
-          clearcoatRoughness={0.32}
+          emissiveIntensity={0.55}
+          roughness={0.64}
         />
+      </mesh>
+      <mesh position={[0, 0.0062, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+        <planeGeometry args={[w, d]} />
+        <meshBasicMaterial ref={lights} map={field} transparent depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );

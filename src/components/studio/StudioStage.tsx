@@ -43,6 +43,7 @@ export interface StudioStageProps {
   renderTreatment: RenderStudioSettings["treatment"];
   printBedMode: boolean;
   sheetOpen: boolean;
+  dockCompact: boolean;
   hoveredPart: MeshPartId | null;
   selectedPart: MeshPartId | null;
   activeDimensionDrag?: DimensionDragKey;
@@ -54,6 +55,8 @@ export interface StudioStageProps {
   onPressKey?: (keyIndex: number) => void;
   onCameraUserOrbit?: () => void;
 }
+
+const CAMERA_FOV = 30;
 
 const TREATMENT_BG: Record<RenderStudioSettings["treatment"], string> = {
   catalog: "#E8E6E0",
@@ -152,6 +155,10 @@ function CameraChoreographer({
   cameraPreset,
   printBedMode,
   sheetOpen,
+  dockCompact,
+  hasPaper,
+  hasAntenna,
+  isTile,
   explode,
   deviceSpan,
   resetNonce,
@@ -161,14 +168,24 @@ function CameraChoreographer({
   cameraPreset: CameraPresetId;
   printBedMode: boolean;
   sheetOpen: boolean;
+  dockCompact: boolean;
+  hasPaper: boolean;
+  hasAntenna: boolean;
+  isTile: boolean;
   explode: number;
   deviceSpan: number;
   resetNonce: number;
   orbitEnabled: boolean;
   onUserOrbit?: () => void;
 }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+  const mobile = size.width < 768;
+  const left = mobile ? 16 : dockCompact ? 100 : 276;
+  const right = mobile ? 16 : sheetOpen ? 432 : 24;
+  const available = Math.max(150, size.width - left - right - (mobile ? 88 : 112));
+  const focalLength = size.height / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)));
+  const fitWidth = deviceSpan * (isTile ? 1.36 : 1.28) * focalLength / available;
 
   const animRef = useRef<{
     active: boolean;
@@ -199,14 +216,18 @@ function CameraChoreographer({
     } else {
       switch (cameraPreset) {
         case "hero": {
-          // Iconic industrial design 3/4 view with generous 32px+ studio margin
-          const r = 2.26 * scale;
+          // Keep the silhouette between the two arrow keys, even with Parts open.
+          // The curled ticket and mast sit at the back of the enclosure, above its center.
+          const distance = hasPaper ? 2.82 : hasAntenna ? 2.73 : isTile ? 2.78 : 2.57;
+          const lift = hasPaper ? 0.30 : hasAntenna ? 0.26 : isTile ? 0.04 : 0.10;
+          const r = Math.max(fitWidth, distance * scale * Math.max(1, 790 / size.height));
           const elev = (40 * Math.PI) / 180;
           const azim = (26 * Math.PI) / 180;
-          target.set(-0.08, 0.1 + explode * 0.36, 0.02);
+          const shift = (right - left) * 0.5 * r / focalLength;
+          target.set(shift * Math.cos(azim), lift + explode * 0.36, -shift * Math.sin(azim));
           pos.set(
             target.x + Math.sin(azim) * Math.cos(elev) * r,
-            Math.sin(elev) * r + 0.08 + explode * 0.38,
+            target.y + Math.sin(elev) * r,
             target.z + Math.cos(azim) * Math.cos(elev) * r,
           );
           break;
@@ -251,7 +272,7 @@ function CameraChoreographer({
     }
 
     // Optically center the hero object in the open viewport when the right sheet is open
-    if (sheetOpen) {
+    if (sheetOpen && (printBedMode || cameraPreset !== "hero")) {
       const viewDir = new THREE.Vector3().subVectors(target, pos).normalize();
       const right = new THREE.Vector3().crossVectors(viewDir, new THREE.Vector3(0, 1, 0)).normalize();
       const shift = printBedMode ? 0.46 : cameraPreset === "pcb" ? 0.32 : 0.28;
@@ -272,7 +293,10 @@ function CameraChoreographer({
       fromTarget: currentTarget,
       toTarget: target,
     };
-  }, [cameraPreset, printBedMode, sheetOpen, explode, deviceSpan, resetNonce, camera]);
+  }, [
+    cameraPreset, printBedMode, sheetOpen, explode, deviceSpan, resetNonce, camera,
+    left, right, fitWidth, focalLength, hasPaper, hasAntenna, isTile, size.height,
+  ]);
 
   useFrame((_, delta) => {
     const a = animRef.current;
@@ -302,7 +326,7 @@ function CameraChoreographer({
       enableDamping
       dampingFactor={0.075}
       minDistance={0.65}
-      maxDistance={5.6}
+      maxDistance={Math.max(5.6, fitWidth * 1.15)}
       maxPolarAngle={Math.PI * 0.495}
       onStart={() => {
         animRef.current.active = false;
@@ -378,6 +402,7 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
       renderTreatment,
       printBedMode,
       sheetOpen,
+      dockCompact,
       hoveredPart,
       selectedPart,
       activeDimensionDrag = null,
@@ -568,7 +593,7 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
           <Canvas
             shadows="percentage"
             dpr={[1, 2]}
-            camera={{ fov: 30, near: 0.05, far: 30, position: [0.96, 1.62, 1.88] }}
+            camera={{ fov: CAMERA_FOV, near: 0.05, far: 30, position: [0.96, 1.62, 1.88] }}
             gl={{
               antialias: true,
               preserveDrawingBuffer: true,
@@ -717,6 +742,10 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
               cameraPreset={cameraPreset}
               printBedMode={printBedMode}
               sheetOpen={sheetOpen}
+              dockCompact={dockCompact}
+              isTile={design.form === "tile"}
+              hasPaper={!!design.features?.hasThermalPaperSlot}
+              hasAntenna={!!design.features?.hasAntenna}
               explode={explode}
               deviceSpan={deviceSpan}
               resetNonce={resetNonce}

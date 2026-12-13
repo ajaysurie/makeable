@@ -65,7 +65,7 @@ export function SparkBar({
   return (
     <form
       onSubmit={handleSubmit}
-      className="instrument relative flex h-[58px] w-full max-w-[680px] items-center gap-2 px-2.5 select-none"
+      className="instrument @container relative flex h-[58px] w-full max-w-[680px] items-center gap-2 px-2.5 select-none"
       role="search"
       aria-label="Hardware idea prompt bar"
     >
@@ -73,9 +73,10 @@ export function SparkBar({
       <button
         type="button"
         onClick={onOpenSparkDeck}
+        aria-label="Discover & Refine"
         aria-expanded={sparkDeckOpen}
         title="Discover Hardware Superpowers & Refine Product Idea (D)"
-        className="tactile-key relative flex h-[40px] shrink-0 items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-medium text-[#232421] cursor-pointer"
+        className="tactile-key relative flex h-[40px] shrink-0 items-center gap-1.5 rounded-[10px] px-2 @min-[380px]:px-3 text-[12px] font-medium text-[#232421] cursor-pointer"
         style={{
           borderColor: sparkDeckOpen
             ? "rgba(250, 81, 27, 0.55)"
@@ -86,7 +87,7 @@ export function SparkBar({
           className="h-3.5 w-3.5"
           style={{ color: "#FA511B" }}
         />
-        <span className="hidden sm:inline">Discover &amp; Refine</span>
+        <span className="hidden @min-[540px]:inline">Discover &amp; Refine</span>
         <span
           aria-hidden="true"
           className="h-[5px] w-[5px] rounded-full transition-colors"
@@ -98,7 +99,7 @@ export function SparkBar({
 
       {/* Center: Recessed warm-white input well */}
       <div
-        className="relative flex h-[40px] min-w-0 flex-1 items-center rounded-[10px] px-3 transition-shadow focus-within:ring-1.5 focus-within:ring-[#FA511B]/55"
+        className="@container/input relative flex h-[40px] min-w-0 flex-1 items-center rounded-[10px] px-3 transition-shadow focus-within:ring-1.5 focus-within:ring-[#FA511B]/55"
         style={{
           backgroundColor: "#fcfbf8",
           boxShadow:
@@ -110,12 +111,16 @@ export function SparkBar({
           type="text"
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
-          placeholder="Describe a ritual or problem… e.g. screen-free audio dock for kids"
+          placeholder="Describe an idea or twist a preset…"
           aria-label="Describe a hardware gadget"
-          className="w-full bg-transparent text-[13px] text-[#232421] placeholder:text-[#767770]/80 outline-none"
+          className="peer min-w-0 flex-1 bg-transparent text-[13px] text-[#232421] placeholder:text-transparent @min-[224px]/input:placeholder:text-[#767770] outline-none"
         />
-        {synthBadge && (
-          <span className="mono-num ml-2 hidden shrink-0 rounded bg-[#e7e5df] px-1.5 py-0.5 text-[9.5px] font-medium text-[#62635d] md:inline-block">
+        <span aria-hidden className="pointer-events-none absolute left-3 hidden text-[13px] text-[#767770] peer-placeholder-shown:block @min-[224px]/input:peer-placeholder-shown:hidden">
+          <span className="hidden @min-[118px]/input:inline">Describe an idea…</span>
+          <span className="@min-[118px]/input:hidden">Idea…</span>
+        </span>
+        {synthBadge && prompt && (
+          <span className="mono-num ml-2 hidden shrink-0 rounded bg-[#e7e5df] px-1.5 py-0.5 text-[9.5px] font-medium text-[#62635d] @min-[460px]:inline-block">
             {synthBadge}
           </span>
         )}
@@ -136,7 +141,7 @@ export function SparkBar({
             onFocus={() => setVibeHovered(true)}
             onBlur={() => setVibeHovered(false)}
             aria-label={`Spark Vibe detent 0${sparkVibe}: ${activeMeta.label}. Click or scroll to change.`}
-            className="tactile-key flex h-[40px] items-center gap-1.5 rounded-[10px] px-2.5 cursor-pointer"
+            className="tactile-key flex h-[40px] items-center gap-1.5 rounded-[10px] px-1.5 @min-[380px]:px-2.5 cursor-pointer"
           >
             {/* Mini machined 5-detent rotary indicator */}
             <div
@@ -155,7 +160,7 @@ export function SparkBar({
               />
             </div>
 
-            <div className="hidden flex-col items-start leading-none md:flex">
+            <div className="hidden flex-col items-start leading-none @min-[595px]:flex">
               <span className="engraved-label !text-[8px] !leading-[10px]">
                 Vibe
               </span>
