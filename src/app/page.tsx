@@ -45,7 +45,7 @@ import type {
 } from "@/components/studio/StudioStage";
 import type { DimensionDragKey, MeshPartId } from "@/components/studio/HardwareModel";
 import { SparkBar } from "@/components/workbench/SparkBar";
-import { SparkDeckModal } from "@/components/workbench/SparkDeckModal";
+import { DiscoverForgeModal } from "@/components/workbench/DiscoverForgeModal";
 import { PrecisionDock } from "@/components/workbench/PrecisionDock";
 import { StudioSheet } from "@/components/workbench/StudioSheet";
 
@@ -89,29 +89,28 @@ const INITIAL_SIM: DeviceSimulationState = {
 
 function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
   switch (design.display.theme) {
-    case "sidequest":
-      return {
-        ...INITIAL_SIM,
-        timerMinutes: 25,
-        isRunning: true,
-        completedCount: 2,
-      };
     case "plinth":
       return {
         ...INITIAL_SIM,
         timerMinutes: 24,
         isRunning: true,
       };
-    case "bloom":
+    case "beacon":
       return {
         ...INITIAL_SIM,
-        timerMinutes: 3,
+        timerMinutes: 15,
+        isRunning: true,
+      };
+    case "loom":
+      return {
+        ...INITIAL_SIM,
+        timerMinutes: 12,
         isRunning: true,
       };
     default:
       return {
         ...INITIAL_SIM,
-        timerMinutes: 15,
+        timerMinutes: 18,
         isRunning: true,
       };
   }
@@ -141,6 +140,7 @@ export default function DetentStudioPage() {
   const [cleanView, setCleanView] = useState(false);
 
   const [ownedIds, setOwnedIds] = useState<string[]>([]);
+  const [drawerItems, setDrawerItems] = useState<string[]>([]);
   const [hoveredPart, setHoveredPart] = useState<MeshPartId | null>(null);
   const [selectedPart, setSelectedPart] = useState<MeshPartId | null>(null);
 
@@ -162,7 +162,7 @@ export default function DetentStudioPage() {
 
   const stageRef = useRef<StudioStageHandle | null>(null);
 
-  // Load optional local BYOK preferences once
+  // Load optional local BYOK & Hardware Drawer inventory once
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("detent_byok_v1");
@@ -175,9 +175,30 @@ export default function DetentStudioPage() {
           });
         }
       }
+      const savedDrawer = window.localStorage.getItem("detent_hardware_drawer_v1");
+      if (savedDrawer) {
+        const parsedDrawer = JSON.parse(savedDrawer) as unknown;
+        if (Array.isArray(parsedDrawer)) {
+          setDrawerItems(parsedDrawer.filter((x): x is string => typeof x === "string"));
+        }
+      }
     } catch {
       // Ignore storage failures
     }
+  }, []);
+
+  const handleToggleDrawerItem = useCallback((title: string) => {
+    setDrawerItems((prev) => {
+      const next = prev.includes(title)
+        ? prev.filter((item) => item !== title)
+        : [...prev, title];
+      try {
+        window.localStorage.setItem("detent_hardware_drawer_v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
   }, []);
 
   const handleChangeByok = useCallback((next: ByokSettings) => {
@@ -301,9 +322,9 @@ export default function DetentStudioPage() {
     }
   }, []);
 
-  // Handle selecting a starter / Spark Deck design
+  // Handle selecting a starter / Discover & Refine Forge design
   const handleSelectDesign = useCallback(
-    (next: DeviceDesign) => {
+    (next: DeviceDesign, openLiveShop = false) => {
       commitDesign(next, true);
       setExplode(0);
       setCameraPreset("hero");
@@ -313,6 +334,10 @@ export default function DetentStudioPage() {
           ? next.synthesizedBy.toUpperCase()
           : undefined,
       );
+      if (openLiveShop) {
+        setActiveTab("parts");
+        setSheetOpen(true);
+      }
       showInteraction(`LOADED · ${next.name.toUpperCase()}`);
     },
     [commitDesign, showInteraction],
@@ -568,6 +593,8 @@ export default function DetentStudioPage() {
       if (e.key === " ") {
         e.preventDefault();
         setCleanView((prev) => !prev);
+      } else if (e.key.toLowerCase() === "d") {
+        setSparkDeckOpen((prev) => !prev);
       } else if (e.key.toLowerCase() === "e") {
         setExplode((prev) => {
           const next = prev > 0.2 ? 0 : 0.88;
@@ -825,18 +852,19 @@ export default function DetentStudioPage() {
             <span>{analysis.readinessLabel}</span>
           </div>
 
-          {/* Subtle interactive hardware cue */}
+          {/* Subtle interactive hardware cue + Product Brief pill */}
           {!cleanView && (
-            <div className="mt-2.5 flex items-center gap-2">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
               {activeToast ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FA511B]/25 bg-[#F6F5F0]/90 px-2.5 py-1 font-mono text-[10px] font-medium tracking-[0.06em] text-[#AA3108] shadow-xs">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#FA511B]" />
                   {activeToast}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#232421]/10 bg-[#F6F5F0]/70 px-2.5 py-1 text-[11px] text-[#62635D]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#232421]/10 bg-[#F6F5F0]/75 px-2.5 py-1 text-[11px] text-[#62635D]">
                   <Sparkles className="h-3 w-3 text-[#FA511B]" />
-                  Drag the 3D dial or click a key on the device
+                  {design.productBrief?.ritual ??
+                    "Twist the 3D dial or open Discover & Refine (D)"}
                 </span>
               )}
             </div>
@@ -900,6 +928,9 @@ export default function DetentStudioPage() {
           onChangeDesign={handleChangeDesign}
           ownedIds={ownedIds}
           onToggleOwned={handleToggleOwned}
+          drawerItems={drawerItems}
+          onToggleDrawerItem={handleToggleDrawerItem}
+          onOpenDiscover={() => setSparkDeckOpen(true)}
           hoveredPartId={hoveredPart}
           selectedPartId={selectedPart}
           onHoverPart={(id) => setHoveredPart(id as MeshPartId | null)}
@@ -913,13 +944,13 @@ export default function DetentStudioPage() {
         />
       </div>
 
-      {/* Spark Deck Ideation Modal (Starter Blueprints, 4 Vibe Dials, Breed, Brainstorm Paste) */}
-      <SparkDeckModal
+      {/* Discover & Refine Capability Forge Modal (16 Superpowers, Product Refiner, 6 Bold Archetypes) */}
+      <DiscoverForgeModal
         open={sparkDeckOpen}
         onClose={() => setSparkDeckOpen(false)}
-        activeDesignId={design.id}
-        dials={dials}
-        onDialsChange={setDials}
+        activeDesign={design}
+        byok={byok}
+        drawerItems={drawerItems}
         onSelectDesign={handleSelectDesign}
       />
     </main>

@@ -552,8 +552,15 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
     const bgColor = TREATMENT_BG[renderTreatment] ?? "#E8E6E0";
     const showScaleProps =
       !printBedMode && (cameraPreset === "scale" || renderTreatment === "desk");
+    const extraVerticalMm =
+      (design.features?.hasThermalPaperSlot ? 28 : 0) +
+      (design.features?.hasAntenna ? 44 : 0);
     const deviceSpan =
-      Math.max(design.dimensions.width, design.dimensions.depth) * MM_TO_WORLD;
+      Math.max(
+        design.dimensions.width,
+        design.dimensions.depth,
+        design.dimensions.height * 1.65 + extraVerticalMm,
+      ) * MM_TO_WORLD;
 
     return (
       <div className="relative h-full w-full select-none">

@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
+import { buildShoppingSlotsForDesign, CAPABILITY_BY_ID } from "@/data/capabilities";
 import { CATALOG_COMPONENTS, COMPONENT_BY_ID } from "@/data/components";
 import { DEFAULT_DESIGN } from "@/data/presets";
 import { generateFirmwareForDesign } from "@/lib/hardware/bomEngine";
-import { applyKidSafeMode, synthesizeLocalDesign } from "@/lib/hardware/vibeEngine";
+import {
+  applyKidSafeMode,
+  ensureProductBrief,
+  synthesizeLocalDesign,
+} from "@/lib/hardware/vibeEngine";
 import type {
   ByokSettings,
   DeviceDesign,
   DisplayTech,
+  DistinctiveHardwareFeatures,
   FormFactorId,
   MaterialId,
   SparkVibeLevel,
@@ -33,9 +39,13 @@ const VALID_FINISHES = new Set<MaterialId>([
 ]);
 const VALID_DISPLAY_TECH = new Set<DisplayTech>(["oled", "eink", "ips"]);
 const VALID_THEMES = new Set<DeviceDesign["display"]["theme"]>([
-  "sidequest",
-  "lodestone",
+  "touchstone",
+  "hearth",
+  "chit",
+  "beacon",
   "plinth",
+  "loom",
+  "lodestone",
   "chordling",
   "daybreak",
   "bloom",
@@ -97,7 +107,11 @@ function buildCatalogPromptSummary(): string {
 
 function buildSystemPrompt(): string {
   return `You are Detent's industrial-design and embedded-hardware architect.
-Turn the user's gadget idea into a buildable, honest off-the-shelf hardware specification as strict JSON ONLY (no markdown prose outside the JSON object).
+Turn the user's gadget idea into a buildable, bold, honest off-the-shelf hardware specification as strict JSON ONLY (no markdown prose outside the JSON object).
+
+Creative & anti-generic rules:
+- NEVER name anything "Side Quest" or "SQ-01".
+- Do NOT default every device to a generic ceramic rectangle with an OLED and a knob! Embrace screenless ambient light totems (display.enabled: false), one-button thermal paper printers (features.hasThermalPaperSlot: true), NFC wooden-token docks (features.hasNfcLandingPad: true), off-grid LoRa radios with antennas (features.hasAntenna: true), oiled-walnut e-paper monoliths, and smoked-polycarbonate exposed-PCB instruments.
 
 Use ONLY exact component IDs from this verified catalog:
 ${buildCatalogPromptSummary()}
@@ -105,50 +119,65 @@ ${buildCatalogPromptSummary()}
 Engineering rules:
 - If using m5stack-dial, set displayId: null, encoderId: null, keysId: null, audioId: null (it integrates screen, encoder, buzzer, RFID).
 - If using feather-esp32s3-tft, set displayId: null (it integrates a 240x135 color IPS + 3 buttons).
+- If display.enabled is false (screenless object), set displayId: null.
 - Never pair useMagnets: true with lsm303agr compass.
-- Keep enclosure dimensions large enough to clear the active components (width 76–150, depth 52–130, height 15–52, wall 2.0–3.2).
+- Keep enclosure dimensions large enough to clear active components (width 76–150, depth 52–130, height 15–56, wall 2.0–3.2).
 
 Return JSON matching this shape:
 {
-  "name": "Short 1-2 word product name",
+  "name": "Short 1-2 word original product name",
   "code": "XX–09",
   "categoryLabel": "UPPERCASE 2-3 WORD CATEGORY",
-  "tagline": "One crisp sentence describing the object",
+  "tagline": "One vivid sentence describing the physical object",
   "form": "field" | "desk" | "dial" | "tile",
   "finish": "ceramic" | "aluminum" | "pla" | "polycarbonate" | "walnut",
-  "dimensions": { "width": 118, "depth": 72, "height": 24, "radius": 10, "wall": 2.4 },
+  "dimensions": { "width": 94, "depth": 94, "height": 34, "radius": 47, "wall": 2.8 },
   "sparkVibe": 1 | 2 | 3 | 4 | 5,
   "buildMode": "breakouts" | "custom-pcb",
   "display": {
-    "enabled": true,
+    "enabled": false,
     "tech": "oled" | "eink" | "ips",
-    "theme": "sidequest" | "lodestone" | "plinth" | "chordling" | "daybreak" | "bloom" | "whyfinder" | "custom",
+    "theme": "touchstone" | "hearth" | "chit" | "beacon" | "plinth" | "loom" | "lodestone" | "chordling" | "daybreak" | "bloom" | "whyfinder" | "custom",
     "resolution": [128, 64],
     "headline": "SHORT UPPERCASE",
     "subline": "SHORT SUBLINE",
-    "accentHex": "#FF5A1F"
+    "accentHex": "#F5A65B"
   },
   "controls": {
     "hasEncoder": true,
     "encoderKnurled": true,
     "keyCount": 0 | 1 | 3 | 4,
-    "keyLabels": ["START", "SKIP", "DONE"],
-    "accentKeyIndex": 2
+    "keyLabels": [],
+    "accentKeyIndex": 0
   },
   "modules": {
     "computeId": "feather-esp32s3",
-    "displayId": "oled-13",
+    "displayId": null,
     "encoderId": "stemma-encoder",
-    "keysId": "kailh-choc-keys",
-    "sensorIds": [],
-    "audioId": "piezo-buzzer",
+    "keysId": null,
+    "sensorIds": ["ntag215-pack", "neopixel-jewel"],
+    "audioId": "max98357a-speaker",
     "batteryId": "lipo-1200",
     "useMagnets": false
+  },
+  "features": {
+    "hasAntenna": false,
+    "hasThermalPaperSlot": false,
+    "hasNfcLandingPad": true,
+    "hasAmbientLightMatrix": true,
+    "ambientGlowHex": "#F5A65B"
+  },
+  "productBrief": {
+    "moment": "The real-life moment where a phone fails",
+    "ritual": "How a human interacts physically in the first 3 seconds",
+    "antiFeatures": ["No screen — ambient only", "Zero phone app"],
+    "capabilityIds": ["nfc-tokens", "i2s-voice", "ambient-glow"],
+    "howItWorks": ["Plain-English explanation of how the modules work together"]
   },
   "firmwareStack": "CircuitPython 9",
   "printFilament": "PLA Matte" | "PETG" | "PETG + TPU Bumper",
   "printHoursEst": 3.2,
-  "printGramsEst": 64,
+  "printGramsEst": 68,
   "honestLimits": ["1-3 honest hardware tradeoffs"]
 }`;
 }
@@ -206,14 +235,17 @@ function sanitizeLlmDesign(
   provider: ResolvedProvider,
   dials?: VibeDialState
 ): DeviceDesign {
-  const name =
+  const rawName =
     typeof raw.name === "string" && raw.name.trim().length > 0
       ? raw.name.trim().slice(0, 36)
       : fallback.name;
-  const code =
+  const name = /side\s*quest/i.test(rawName) ? fallback.name : rawName;
+
+  const rawCode =
     typeof raw.code === "string" && raw.code.trim().length > 0
       ? raw.code.trim().slice(0, 10)
       : fallback.code;
+  const code = /^sq[-–]/i.test(rawCode) ? fallback.code : rawCode;
 
   const form =
     typeof raw.form === "string" && VALID_FORMS.has(raw.form as FormFactorId)
@@ -230,10 +262,19 @@ function sanitizeLlmDesign(
       : {};
   const width = Math.round(clamp(rawDims.width, 72, 160, fallback.dimensions.width));
   const depth = Math.round(clamp(rawDims.depth, 48, 140, fallback.dimensions.depth));
-  const height = Math.round(clamp(rawDims.height, 14, 56, fallback.dimensions.height));
+  const height = Math.round(clamp(rawDims.height, 14, 58, fallback.dimensions.height));
   const maxR = Math.floor(Math.min(width, depth) / 2);
-  const radius = Math.round(clamp(rawDims.radius, 2, maxR, Math.min(maxR, fallback.dimensions.radius)));
+  const radius = Math.round(
+    clamp(rawDims.radius, 2, maxR, Math.min(maxR, fallback.dimensions.radius))
+  );
   const wall = Math.round(clamp(rawDims.wall, 1.8, 4.0, fallback.dimensions.wall) * 10) / 10;
+
+  const rawDisplay =
+    raw.display && typeof raw.display === "object"
+      ? (raw.display as Record<string, unknown>)
+      : {};
+  const displayEnabled =
+    typeof rawDisplay.enabled === "boolean" ? rawDisplay.enabled : fallback.display.enabled;
 
   const rawModules =
     raw.modules && typeof raw.modules === "object"
@@ -243,7 +284,9 @@ function sanitizeLlmDesign(
     validComponentId(rawModules.computeId, "compute", fallback.modules.computeId) ??
     "feather-esp32s3";
 
-  let displayId = validComponentId(rawModules.displayId, "display", fallback.modules.displayId);
+  let displayId = displayEnabled
+    ? validComponentId(rawModules.displayId, "display", fallback.modules.displayId)
+    : null;
   let encoderId = validComponentId(rawModules.encoderId, "controls", fallback.modules.encoderId);
   let keysId = validComponentId(rawModules.keysId, "controls", fallback.modules.keysId);
   let audioId = validComponentId(rawModules.audioId, "audio", fallback.modules.audioId);
@@ -279,10 +322,6 @@ function sanitizeLlmDesign(
       ? rawModules.useMagnets && !sensorIds.includes("lsm303agr")
       : fallback.modules.useMagnets;
 
-  const rawDisplay =
-    raw.display && typeof raw.display === "object"
-      ? (raw.display as Record<string, unknown>)
-      : {};
   const displayTech =
     typeof rawDisplay.tech === "string" && VALID_DISPLAY_TECH.has(rawDisplay.tech as DisplayTech)
       ? (rawDisplay.tech as DisplayTech)
@@ -320,6 +359,36 @@ function sanitizeLlmDesign(
         .slice(0, keyCount)
     : fallback.controls.keyLabels.slice(0, keyCount);
 
+  const rawFeatures =
+    raw.features && typeof raw.features === "object"
+      ? (raw.features as Record<string, unknown>)
+      : null;
+  const features: DistinctiveHardwareFeatures | undefined = rawFeatures
+    ? {
+        hasAntenna:
+          typeof rawFeatures.hasAntenna === "boolean"
+            ? rawFeatures.hasAntenna
+            : fallback.features?.hasAntenna,
+        hasThermalPaperSlot:
+          typeof rawFeatures.hasThermalPaperSlot === "boolean"
+            ? rawFeatures.hasThermalPaperSlot
+            : fallback.features?.hasThermalPaperSlot,
+        hasNfcLandingPad:
+          typeof rawFeatures.hasNfcLandingPad === "boolean"
+            ? rawFeatures.hasNfcLandingPad
+            : fallback.features?.hasNfcLandingPad,
+        hasAmbientLightMatrix:
+          typeof rawFeatures.hasAmbientLightMatrix === "boolean"
+            ? rawFeatures.hasAmbientLightMatrix
+            : fallback.features?.hasAmbientLightMatrix,
+        ambientGlowHex:
+          typeof rawFeatures.ambientGlowHex === "string" &&
+          /^#[0-9a-fA-F]{6}$/.test(rawFeatures.ambientGlowHex)
+            ? rawFeatures.ambientGlowHex
+            : fallback.features?.ambientGlowHex,
+      }
+    : fallback.features;
+
   const sparkVibe = Math.round(
     clamp(raw.sparkVibe, 1, 5, fallback.sparkVibe)
   ) as SparkVibeLevel;
@@ -338,10 +407,11 @@ function sanitizeLlmDesign(
     : fallback.honestLimits;
 
   let sanitized: DeviceDesign = {
-    id: name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || fallback.id,
+    id:
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || fallback.id,
     code,
     name,
     categoryLabel:
@@ -359,7 +429,7 @@ function sanitizeLlmDesign(
     sparkVibe,
     buildMode: raw.buildMode === "custom-pcb" ? "custom-pcb" : "breakouts",
     display: {
-      enabled: typeof rawDisplay.enabled === "boolean" ? rawDisplay.enabled : true,
+      enabled: displayEnabled,
       tech: displayTech,
       theme: displayTheme,
       resolution,
@@ -372,7 +442,8 @@ function sanitizeLlmDesign(
           ? rawDisplay.subline.trim().toUpperCase().slice(0, 24)
           : fallback.display.subline,
       accentHex:
-        typeof rawDisplay.accentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(rawDisplay.accentHex)
+        typeof rawDisplay.accentHex === "string" &&
+        /^#[0-9a-fA-F]{6}$/.test(rawDisplay.accentHex)
           ? rawDisplay.accentHex
           : fallback.display.accentHex,
     },
@@ -400,6 +471,7 @@ function sanitizeLlmDesign(
       batteryId,
       useMagnets,
     },
+    features,
     silkscreenTop: `${code} // ${name.toUpperCase()}`,
     firmwareStack:
       typeof raw.firmwareStack === "string" && raw.firmwareStack.trim().length > 0
@@ -410,12 +482,59 @@ function sanitizeLlmDesign(
         ? raw.firmwareSnippet.trim()
         : "",
     printFilament,
-    printHoursEst: Math.round(clamp(raw.printHoursEst, 1.0, 12.0, fallback.printHoursEst) * 10) / 10,
+    printHoursEst:
+      Math.round(clamp(raw.printHoursEst, 1.0, 12.0, fallback.printHoursEst) * 10) / 10,
     printGramsEst: Math.round(clamp(raw.printGramsEst, 20, 260, fallback.printGramsEst)),
     honestLimits: honestLimits.length > 0 ? honestLimits : fallback.honestLimits,
     kidSafe: Boolean(dials?.kidSafe),
     synthesizedBy: provider,
   };
+
+  // Merge optional LLM productBrief while guaranteeing rich live shoppingSlots
+  const rawBrief =
+    raw.productBrief && typeof raw.productBrief === "object"
+      ? (raw.productBrief as Record<string, unknown>)
+      : null;
+
+  const briefCaps = Array.isArray(rawBrief?.capabilityIds)
+    ? Array.from(
+        new Set(
+          rawBrief.capabilityIds.filter(
+            (id): id is string => typeof id === "string" && Boolean(CAPABILITY_BY_ID[id])
+          )
+        )
+      ).slice(0, 5)
+    : undefined;
+
+  sanitized.productBrief = ensureProductBrief(sanitized, {
+    moment:
+      typeof rawBrief?.moment === "string" && rawBrief.moment.trim().length > 0
+        ? rawBrief.moment.trim().slice(0, 200)
+        : undefined,
+    ritual:
+      typeof rawBrief?.ritual === "string" && rawBrief.ritual.trim().length > 0
+        ? rawBrief.ritual.trim().slice(0, 240)
+        : undefined,
+    antiFeatures: Array.isArray(rawBrief?.antiFeatures)
+      ? rawBrief.antiFeatures
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .map((s) => s.trim())
+          .slice(0, 5)
+      : undefined,
+    capabilityIds: briefCaps && briefCaps.length > 0 ? briefCaps : undefined,
+    howItWorks: Array.isArray(rawBrief?.howItWorks)
+      ? rawBrief.howItWorks
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .map((s) => s.trim())
+          .slice(0, 4)
+      : undefined,
+    shoppingSlots: buildShoppingSlotsForDesign(
+      sanitized,
+      briefCaps && briefCaps.length > 0
+        ? briefCaps
+        : fallback.productBrief?.capabilityIds ?? []
+    ),
+  });
 
   if (dials?.kidSafe) {
     sanitized = applyKidSafeMode(sanitized, true);
@@ -447,7 +566,7 @@ async function callUpstreamLlm(
         signal: controller.signal,
         body: JSON.stringify({
           model: "gpt-4o-mini",
-          temperature: 0.5,
+          temperature: 0.55,
           response_format: { type: "json_object" },
           messages: [
             { role: "system", content: systemPrompt },
@@ -473,7 +592,7 @@ async function callUpstreamLlm(
         signal: controller.signal,
         body: JSON.stringify({
           model: "claude-3-5-haiku-latest",
-          max_tokens: 1400,
+          max_tokens: 1500,
           system: systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
         }),
@@ -485,7 +604,6 @@ async function callUpstreamLlm(
       return data.content?.find((c) => c.type === "text")?.text ?? "";
     }
 
-    // Gemini
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: "POST",
@@ -495,7 +613,7 @@ async function callUpstreamLlm(
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
         generationConfig: {
-          temperature: 0.5,
+          temperature: 0.55,
           responseMimeType: "application/json",
         },
       }),

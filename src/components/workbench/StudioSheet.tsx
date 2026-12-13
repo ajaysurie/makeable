@@ -30,6 +30,9 @@ export interface StudioSheetProps {
   onChangeDesign: (updater: (prev: DeviceDesign) => DeviceDesign) => void;
   ownedIds: string[];
   onToggleOwned: (componentId: string) => void;
+  drawerItems: string[];
+  onToggleDrawerItem: (title: string) => void;
+  onOpenDiscover: () => void;
   hoveredPartId: string | null;
   selectedPartId: string | null;
   onHoverPart: (meshPartId: string | null) => void;
@@ -64,6 +67,9 @@ export function StudioSheet({
   onChangeDesign,
   ownedIds,
   onToggleOwned,
+  drawerItems,
+  onToggleDrawerItem,
+  onOpenDiscover,
   hoveredPartId,
   selectedPartId,
   onHoverPart,
@@ -93,30 +99,50 @@ export function StudioSheet({
           className="instrument-sheet fixed right-4 top-[82px] bottom-[72px] z-30 flex w-[calc(100vw-32px)] max-w-[396px] flex-col overflow-hidden"
         >
           {/* Sheet Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[#f6f5f0] px-4 py-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="mono-num text-[10px] font-semibold text-[#FA511B]">
-                  {design.code}
-                </span>
-                <span className="text-[rgba(35,36,33,0.22)]">·</span>
-                <span className="engraved-label !text-[9.5px] truncate">
-                  {design.categoryLabel}
-                </span>
+          <div className="border-b border-[var(--hairline)] bg-[#f6f5f0] px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="mono-num text-[10px] font-semibold text-[#FA511B]">
+                    {design.code}
+                  </span>
+                  <span className="text-[rgba(35,36,33,0.22)]">·</span>
+                  <span className="engraved-label !text-[9.5px] truncate">
+                    {design.categoryLabel}
+                  </span>
+                </div>
+                <h2 className="font-display truncate text-[15px] font-semibold text-[#232421]">
+                  {design.name}
+                </h2>
               </div>
-              <h2 className="font-display truncate text-[15px] font-semibold text-[#232421]">
-                {design.name}
-              </h2>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenDiscover}
+                  className="tactile-key rounded-[8px] px-2 py-1 font-mono text-[9.5px] font-medium uppercase tracking-wider text-[#AA3108]"
+                >
+                  Refine
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenChange(false)}
+                  aria-label="Close Studio Sheet"
+                  className="tactile-key flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] text-[#62635d] hover:text-[#232421] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              aria-label="Close Studio Sheet"
-              className="tactile-key flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] text-[#62635d] hover:text-[#232421] cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            {design.productBrief?.ritual && (
+              <div className="mt-2 rounded-lg bg-[#E7E5DF]/70 px-2.5 py-1.5 text-[10.5px] leading-snug text-[#4C4D48]">
+                <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-[#232421]">
+                  Ritual:{" "}
+                </span>
+                {design.productBrief.ritual}
+              </div>
+            )}
           </div>
 
           {/* 4-Tab Segmented Header */}
@@ -158,13 +184,21 @@ export function StudioSheet({
           </div>
 
           {/* Active Tab Content */}
-          <div className="flex-1 min-h-0 overflow-hidden px-4 pt-3 pb-3">
+          <div
+            className={`flex-1 min-h-0 overflow-hidden ${
+              activeTab === "parts" || activeTab === "print"
+                ? "p-0"
+                : "px-4 pt-3 pb-3"
+            }`}
+          >
             {activeTab === "parts" && (
               <PartsBuyTab
                 design={design}
                 analysis={analysis}
                 ownedIds={ownedIds}
                 onToggleOwned={onToggleOwned}
+                drawerItems={drawerItems}
+                onToggleDrawerItem={onToggleDrawerItem}
                 hoveredPartId={hoveredPartId}
                 selectedPartId={selectedPartId}
                 onHoverPart={onHoverPart}
@@ -183,9 +217,7 @@ export function StudioSheet({
             )}
 
             {activeTab === "print" && (
-              <div className="studio-scroll h-full overflow-y-auto pr-0.5">
-                <PrintEnclosureTab design={design} />
-              </div>
+              <PrintEnclosureTab design={design} />
             )}
 
             {activeTab === "studio" && (

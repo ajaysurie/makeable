@@ -8,358 +8,407 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Code,
   Copy,
   Download,
   Layers,
-  Loader2,
+  PauseCircle,
+  Printer,
+  Ruler,
+  ShieldCheck,
 } from "lucide-react";
 import type { DeviceDesign } from "@/types/hardware";
 import {
   exportEnclosureStlBlob,
   generateOpenScadSource,
-  getEnclosureClearanceReport,
 } from "@/lib/cad/enclosureGeometry";
+import {
+  PRINTER_PROFILES,
+  runFdmPhysicsLint,
+  type PrinterProfileId,
+} from "@/lib/cad/fdmLinter";
+import {
+  exportBambuThreeMfBlob,
+  exportFitTestCouponStlBlob,
+} from "@/lib/cad/threeMfExporter";
 
 export interface PrintEnclosureTabProps {
   design: DeviceDesign;
 }
 
-type StlPart = "top" | "bottom" | "combined";
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function PrintEnclosureTab({ design }: PrintEnclosureTabProps) {
-  const [exportingPart, setExportingPart] = useState<StlPart | null>(null);
-  const [exportedPart, setExportedPart] = useState<StlPart | null>(null);
-  const [scadOpen, setScadOpen] = useState(false);
+  const [printer, setPrinter] = useState<PrinterProfileId>("bambu-p2s");
+  const [showAllChecks, setShowAllChecks] = useState(true);
+  const [showScad, setShowScad] = useState(false);
   const [copiedScad, setCopiedScad] = useState(false);
 
-  const report = useMemo(() => getEnclosureClearanceReport(design), [design]);
+  const lint = useMemo(
+    () => runFdmPhysicsLint(design, printer),
+    [design, printer],
+  );
   const scadSource = useMemo(() => generateOpenScadSource(design), [design]);
 
-  const slug = useMemo(
-    () =>
-      `${design.code}-${design.name}`
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, ""),
-    [design.code, design.name],
-  );
+  const slug = `${design.code.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${design.id}`;
 
-  const handleDownloadStl = (part: StlPart) => {
-    setExportingPart(part);
-    window.setTimeout(() => {
-      try {
-        const blob = exportEnclosureStlBlob(design, part);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${slug}-${part}-shell.stl`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        setExportedPart(part);
-        window.setTimeout(() => setExportedPart(null), 1800);
-      } finally {
-        setExportingPart(null);
-      }
-    }, 30);
+  const handleDownload3mf = () => {
+    const blob = exportBambuThreeMfBlob(design);
+    triggerBlobDownload(blob, `${slug}-bambu-plate.3mf`);
+  };
+
+  const handleDownloadFitCoupon = () => {
+    const blob = exportFitTestCouponStlBlob(design);
+    triggerBlobDownload(blob, `${slug}-fit-test-coupon.stl`);
+  };
+
+  const handleDownloadStl = (part: "top" | "bottom" | "combined") => {
+    const blob = exportEnclosureStlBlob(design, part);
+    const suffix =
+      part === "top"
+        ? "top-shell"
+        : part === "bottom"
+          ? "bottom-shell"
+          : "complete-enclosure";
+    triggerBlobDownload(blob, `${slug}-${suffix}.stl`);
   };
 
   const handleCopyScad = async () => {
     try {
       await navigator.clipboard.writeText(scadSource);
       setCopiedScad(true);
-      window.setTimeout(() => setCopiedScad(false), 1800);
+      setTimeout(() => setCopiedScad(false), 1800);
     } catch {
-      // Ignore clipboard failure
+      // Ignore clipboard failures
     }
   };
 
   const handleDownloadScad = () => {
     const blob = new Blob([scadSource], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${slug}-enclosure.scad`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `${slug}-enclosure.scad`);
   };
 
-  const profilePills = [
-    { label: "Filament", value: design.printFilament },
-    { label: "Wall", value: `${design.dimensions.wall.toFixed(1)} mm` },
-    { label: "Infill", value: "15% Gyroid" },
-    { label: "Est. Weight", value: `~${design.printGramsEst} g` },
-    { label: "Print Time", value: `~${design.printHoursEst} h (A1/P1S)` },
-    { label: "Inserts", value: "M2.5 · 4.0mm hole" },
-  ];
+  const passCount = lint.checks.filter((c) => c.status === "pass").length;
 
   return (
-    <div className="flex flex-col gap-3.5 pb-3">
-      {/* Clearance & Fit Verification Card */}
-      <section
-        className="rounded-[12px] p-3"
-        style={{
-          backgroundColor: report.ok ? "#f6f5f0" : "rgba(184, 108, 22, 0.08)",
-          border: report.ok
-            ? "1px solid var(--hairline)"
-            : "1px solid rgba(184, 108, 22, 0.32)",
-        }}
-      >
+    <div className="studio-scroll h-full space-y-3.5 overflow-y-auto px-5 py-4">
+      {/* Printer Profile Selector (Bambu P2S / H2D / Prusa MK4S) */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="engraved-label">TARGET PRINTER PROFILE</span>
+          <span className="mono-num text-[9.5px] text-[#62635D]">
+            {PRINTER_PROFILES[printer].bedX}×{PRINTER_PROFILES[printer].bedY}×{PRINTER_PROFILES[printer].bedZ} mm
+          </span>
+        </div>
+        <div className="instrument-well grid grid-cols-3 gap-1 p-1">
+          {(Object.keys(PRINTER_PROFILES) as PrinterProfileId[]).map((id) => {
+            const prof = PRINTER_PROFILES[id];
+            const active = printer === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setPrinter(id)}
+                className={`rounded-md px-2 py-1.5 text-[10.5px] font-medium transition ${
+                  active
+                    ? "bg-[#FCFBF8] text-[#232421] shadow-xs"
+                    : "text-[#62635D] hover:text-[#232421]"
+                }`}
+              >
+                {prof.shortName}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Panda-Panda-Panda 10-Check Deterministic FDM Physics Gate */}
+      <div className="rounded-xl border border-[#232421]/12 bg-[#FCFBF8] p-3.5">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            {report.ok ? (
-              <CheckCircle2 className="h-4 w-4 text-[#347252]" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-[#b86c16]" />
-            )}
-            <div>
-              <div className="text-[12px] font-semibold text-[#232421]">
-                {report.ok
-                  ? "Clearance & Fit Verified"
-                  : "Tight Enclosure Clearance"}
-              </div>
-              <div className="mono-num text-[10px] text-[#62635d]">
-                Outer {design.dimensions.width}×{design.dimensions.depth}×
-                {design.dimensions.height} mm · R{design.dimensions.radius}
-              </div>
+          <div>
+            <div className="flex items-center gap-1.5">
+              {lint.verdict === "READY TO SLICE" ? (
+                <ShieldCheck className="h-4 w-4 text-[#347252]" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 text-[#B86C16]" />
+              )}
+              <span className="text-[12.5px] font-semibold text-[#232421]">
+                FDM Physics Gate · {passCount}/{lint.checks.length} Pass
+              </span>
+            </div>
+            <div className="mono-num mt-0.5 text-[10px] text-[#62635D]">
+              RECEIPT #{lint.receiptHash} · {lint.triangleCount.toLocaleString()} tris
             </div>
           </div>
 
           <span
-            className="mono-num rounded-full px-2 py-0.5 text-[9.5px] font-medium"
-            style={{
-              backgroundColor: report.ok
-                ? "rgba(52, 114, 82, 0.12)"
-                : "rgba(184, 108, 22, 0.16)",
-              color: report.ok ? "#347252" : "#b86c16",
-            }}
+            className={`mono-num rounded-full px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider ${
+              lint.verdict === "READY TO SLICE"
+                ? "bg-[#347252]/12 text-[#347252]"
+                : lint.verdict === "NEEDS ATTENTION"
+                  ? "bg-[#B86C16]/12 text-[#8F520E]"
+                  : "bg-[#FA511B]/12 text-[#AA3108]"
+            }`}
           >
-            {report.ok ? "PASS" : "CHECK"}
+            {lint.verdict}
           </span>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-          <div className="rounded-[8px] bg-[#fcfbf8] px-2.5 py-1.5 border border-[rgba(35,36,33,0.08)]">
-            <span className="engraved-label block !text-[8.5px]">
-              Internal Cavity
-            </span>
-            <span className="mono-num text-[13px] font-semibold text-[#232421]">
-              {report.internalVolumeCm3.toFixed(1)}{" "}
-              <span className="text-[10px] font-normal text-[#767770]">cm³</span>
-            </span>
+        {/* Print time & filament metrics */}
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded-lg bg-[#F6F5F0] px-2.5 py-1.5">
+            <div className="engraved-label text-[8.5px]">FILAMENT</div>
+            <div className="mono-num text-[12px] font-semibold text-[#232421]">
+              ~{lint.estimatedGrams} g
+            </div>
           </div>
-          <div className="rounded-[8px] bg-[#fcfbf8] px-2.5 py-1.5 border border-[rgba(35,36,33,0.08)]">
-            <span className="engraved-label block !text-[8.5px]">
-              Z-Stack Clearance
-            </span>
-            <span
-              className="mono-num text-[13px] font-semibold"
-              style={{
-                color:
-                  report.clearanceMm >= 1.5
-                    ? "#347252"
-                    : report.clearanceMm >= 0
-                      ? "#b86c16"
-                      : "#aa3108",
-              }}
-            >
-              {report.clearanceMm >= 0 ? "+" : ""}
-              {report.clearanceMm.toFixed(1)}{" "}
-              <span className="text-[10px] font-normal text-[#767770]">mm</span>
-            </span>
+          <div className="rounded-lg bg-[#F6F5F0] px-2.5 py-1.5">
+            <div className="engraved-label text-[8.5px]">EST. TIME</div>
+            <div className="mono-num text-[12px] font-semibold text-[#232421]">
+              {(lint.estimatedMinutes / 60).toFixed(1)} h
+            </div>
+          </div>
+          <div className="rounded-lg bg-[#F6F5F0] px-2.5 py-1.5">
+            <div className="engraved-label text-[8.5px]">WALL / LAYER</div>
+            <div className="mono-num text-[12px] font-semibold text-[#232421]">
+              {design.dimensions.wall} / 0.20
+            </div>
           </div>
         </div>
 
-        {report.warnings.length > 0 && (
-          <ul className="mt-2.5 flex flex-col gap-1">
-            {report.warnings.map((warn, idx) => (
-              <li
-                key={idx}
-                className="flex items-start gap-1.5 text-[10.5px] leading-[1.35] text-[#62635d]"
-              >
-                <span className="mt-[5px] h-[4px] w-[4px] shrink-0 rounded-full bg-[#b86c16]" />
-                <span>{warn}</span>
-              </li>
-            ))}
-          </ul>
+        {/* Magnet Pause-at-Z callout */}
+        {lint.pauseAtZMm !== null && (
+          <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-[#FA511B]/25 bg-[#FA511B]/8 px-2.5 py-2 text-[11px] text-[#AA3108]">
+            <PauseCircle className="h-4 w-4 shrink-0" />
+            <div>
+              <span className="font-mono font-semibold">
+                --pause-z {lint.pauseAtZMm.toFixed(2)} mm
+              </span>{" "}
+              — Pause print to drop in 10×3mm N52 magnets before bridging closes pockets.
+            </div>
+          </div>
         )}
-      </section>
 
-      {/* Print Profile Summary Pills */}
-      <section>
-        <div className="flex items-center justify-between mb-1.5">
-          <span className="engraved-label">Slicer Profile</span>
-          <span className="mono-num text-[9.5px] text-[#767770]">
-            0.20mm Layer · 0.4mm Nozzle
+        {/* Expandable 10 physics checks */}
+        <button
+          type="button"
+          onClick={() => setShowAllChecks((v) => !v)}
+          className="mt-2.5 flex w-full items-center justify-between border-t border-[#232421]/8 pt-2 font-mono text-[10px] uppercase tracking-wider text-[#62635D] hover:text-[#232421]"
+        >
+          <span>10-Point Geometry &amp; Overhang Audit</span>
+          {showAllChecks ? (
+            <ChevronUp className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5" />
+          )}
+        </button>
+
+        {showAllChecks && (
+          <div className="mt-2 space-y-1.5">
+            {lint.checks.map((chk) => (
+              <div
+                key={chk.id}
+                className="flex items-start justify-between gap-2 rounded-lg bg-[#F6F5F0]/75 px-2.5 py-1.5 text-[10.5px]"
+              >
+                <div className="flex items-start gap-1.5">
+                  {chk.status === "pass" ? (
+                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-[#347252]" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-[#B86C16]" />
+                  )}
+                  <div>
+                    <div className="font-medium text-[#232421]">
+                      {chk.label}
+                    </div>
+                    <div className="text-[10px] text-[#62635D]">
+                      {chk.detail}
+                    </div>
+                  </div>
+                </div>
+                <span className="mono-num shrink-0 text-[10px] font-medium text-[#232421]">
+                  {chk.metric}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* AMS Multi-Color Filament Slot Mapping */}
+      <div className="rounded-xl border border-[#232421]/10 bg-[#F6F5F0] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="flex items-center gap-1.5 engraved-label">
+            <Layers className="h-3 w-3 text-[#FA511B]" />
+            AMS MULTI-COLOR SPOOL MAP
+          </span>
+          <span className="mono-num text-[9.5px] text-[#62635D]">
+            {lint.amsSlots.length} SLOTS
           </span>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {profilePills.map((pill) => (
+        <div className="space-y-1.5">
+          {lint.amsSlots.map((slot) => (
             <div
-              key={pill.label}
-              className="rounded-[9px] px-2.5 py-1.5"
-              style={{
-                backgroundColor: "#f6f5f0",
-                border: "1px solid var(--hairline)",
-              }}
+              key={slot.slot}
+              className="flex items-center justify-between rounded-lg bg-[#FCFBF8] px-2.5 py-1.5 text-[11px]"
             >
-              <span className="engraved-label block !text-[8.5px]">
-                {pill.label}
-              </span>
-              <span className="mono-num text-[11px] font-medium text-[#232421]">
-                {pill.value}
+              <div className="flex items-center gap-2">
+                <span className="mono-num rounded bg-[#E7E5DF] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#232421]">
+                  A{slot.slot}
+                </span>
+                <span
+                  className="h-3.5 w-3.5 rounded-full border border-[#232421]/20"
+                  style={{ backgroundColor: slot.hex }}
+                />
+                <div>
+                  <span className="font-medium text-[#232421]">
+                    {slot.role}
+                  </span>
+                  <span className="ml-1.5 text-[10px] text-[#62635D]">
+                    {slot.colorName} ({slot.material})
+                  </span>
+                </div>
+              </div>
+              <span className="mono-num text-[10.5px] text-[#62635D]">
+                ~{slot.grams}g
               </span>
             </div>
           ))}
         </div>
-      </section>
+      </div>
 
-      {/* Real Binary .STL Downloads */}
-      <section>
-        <div className="flex items-center justify-between mb-2">
-          <span className="engraved-label">3D-Printable Binary STL (1:1 mm)</span>
-          <span className="mono-num text-[9.5px] text-[#767770]">
-            Slicer-Ready Z=0
-          </span>
+      {/* Primary Bambu .3MF & Stepped Fit-Test Coupon Exports */}
+      <div className="space-y-2">
+        <div className="engraved-label">
+          BAMBU-READY EXPORTS (1:1 MILLIMETERS, Z=0)
         </div>
 
-        <div className="flex flex-col gap-2">
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                {
-                  part: "top",
-                  title: "Top Shell",
-                  sub: "Face-down on PEI",
-                },
-                {
-                  part: "bottom",
-                  title: "Bottom Shell",
-                  sub: "M2.5 bosses + vents",
-                },
-              ] as const
-            ).map((item) => {
-              const loading = exportingPart === item.part;
-              const done = exportedPart === item.part;
-              return (
-                <button
-                  key={item.part}
-                  type="button"
-                  onClick={() => handleDownloadStl(item.part)}
-                  disabled={exportingPart !== null}
-                  className="tactile-key flex flex-col items-start rounded-[10px] p-2.5 text-left cursor-pointer disabled:opacity-60"
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <Box className="h-3.5 w-3.5 text-[#62635d]" />
-                    {loading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FA511B]" />
-                    ) : done ? (
-                      <Check className="h-3.5 w-3.5 text-[#347252]" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5 text-[#767770]" />
-                    )}
-                  </div>
-                  <span className="mt-1.5 text-[11.5px] font-medium text-[#232421]">
-                    {item.title} (.STL)
-                  </span>
-                  <span className="text-[10px] text-[#767770]">{item.sub}</span>
-                </button>
-              );
-            })}
+        <button
+          type="button"
+          onClick={handleDownload3mf}
+          className="tactile-key-signal flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-[12px] font-medium"
+        >
+          <Printer className="h-4 w-4" />
+          <span>Download Bambu Multi-Body Plate (.3MF)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleDownloadFitCoupon}
+          className="tactile-key flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left"
+        >
+          <div className="flex items-center gap-2">
+            <Ruler className="h-4 w-4 text-[#FA511B]" />
+            <div>
+              <div className="text-[11.5px] font-semibold text-[#232421]">
+                8-Min Stepped Fit-Test Coupon (.STL)
+              </div>
+              <div className="text-[10px] text-[#62635D]">
+                Test Ø3.9 / 4.0 / 4.1mm M2.5 inserts &amp; USB-C fit before full print
+              </div>
+            </div>
           </div>
+          <Download className="h-3.5 w-3.5 text-[#62635D]" />
+        </button>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleDownloadStl("top")}
+            className="tactile-key flex flex-col items-start rounded-xl p-2.5 text-left"
+          >
+            <div className="flex w-full items-center justify-between">
+              <Box className="h-3.5 w-3.5 text-[#62635D]" />
+              <Download className="h-3 w-3 text-[#62635D]" />
+            </div>
+            <div className="mt-1.5 text-[11px] font-semibold text-[#232421]">
+              Top Shell
+            </div>
+            <div className="font-mono text-[9px] text-[#62635D]">.STL</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleDownloadStl("bottom")}
+            className="tactile-key flex flex-col items-start rounded-xl p-2.5 text-left"
+          >
+            <div className="flex w-full items-center justify-between">
+              <Box className="h-3.5 w-3.5 text-[#62635D]" />
+              <Download className="h-3 w-3 text-[#62635D]" />
+            </div>
+            <div className="mt-1.5 text-[11px] font-semibold text-[#232421]">
+              Bottom Shell
+            </div>
+            <div className="font-mono text-[9px] text-[#62635D]">.STL</div>
+          </button>
 
           <button
             type="button"
             onClick={() => handleDownloadStl("combined")}
-            disabled={exportingPart !== null}
-            className="tactile-key-signal flex h-[38px] w-full items-center justify-center gap-2 rounded-[10px] text-[12px] font-medium cursor-pointer disabled:opacity-60"
+            className="tactile-key flex flex-col items-start rounded-xl p-2.5 text-left"
           >
-            {exportingPart === "combined" ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Generating Binary STL…</span>
-              </>
-            ) : exportedPart === "combined" ? (
-              <>
-                <Check className="h-3.5 w-3.5" />
-                <span>Downloaded Complete Enclosure (.STL)</span>
-              </>
-            ) : (
-              <>
-                <Layers className="h-3.5 w-3.5" />
-                <span>Download Complete Enclosure (.STL)</span>
-              </>
-            )}
+            <div className="flex w-full items-center justify-between">
+              <Layers className="h-3.5 w-3.5 text-[#62635D]" />
+              <Download className="h-3 w-3 text-[#62635D]" />
+            </div>
+            <div className="mt-1.5 text-[11px] font-semibold text-[#232421]">
+              Both Shells
+            </div>
+            <div className="font-mono text-[9px] text-[#62635D]">.STL</div>
           </button>
         </div>
-      </section>
+      </div>
 
-      {/* Parametric OpenSCAD (.SCAD) */}
-      <section
-        className="rounded-[12px] overflow-hidden"
-        style={{
-          backgroundColor: "#fcfbf8",
-          border: "1px solid var(--hairline)",
-        }}
-      >
-        <div className="flex items-center justify-between px-3 py-2 bg-[#f6f5f0]">
+      {/* Parametric OpenSCAD Source */}
+      <div className="rounded-xl border border-[#232421]/10 bg-[#F6F5F0] p-3">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setScadOpen((o) => !o)}
-            className="flex items-center gap-1.5 text-left cursor-pointer"
+            onClick={() => setShowScad((v) => !v)}
+            className="flex items-center gap-1.5 text-[11px] font-semibold text-[#232421]"
           >
-            <Code className="h-3.5 w-3.5 text-[#62635d]" />
-            <span className="engraved-label !text-[#232421]">
-              Parametric OpenSCAD
-            </span>
-            {scadOpen ? (
-              <ChevronUp className="h-3 w-3 text-[#767770]" />
+            <span className="font-mono">&lt;/&gt;</span>
+            <span>Parametric OpenSCAD</span>
+            {showScad ? (
+              <ChevronUp className="h-3.5 w-3.5 text-[#62635D]" />
             ) : (
-              <ChevronDown className="h-3 w-3 text-[#767770]" />
+              <ChevronDown className="h-3.5 w-3.5 text-[#62635D]" />
             )}
           </button>
-
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleCopyScad}
-              className="tactile-key inline-flex h-[24px] items-center gap-1 rounded-[6px] px-2 text-[10px] font-medium text-[#232421] cursor-pointer"
+              className="tactile-key inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[10px] text-[#232421]"
             >
               {copiedScad ? (
-                <>
-                  <Check className="h-2.5 w-2.5 text-[#347252]" />
-                  <span className="text-[#347252]">Copied</span>
-                </>
+                <Check className="h-3 w-3 text-[#347252]" />
               ) : (
-                <>
-                  <Copy className="h-2.5 w-2.5 text-[#62635d]" />
-                  <span>Copy .SCAD</span>
-                </>
+                <Copy className="h-3 w-3" />
               )}
+              <span>{copiedScad ? "Copied" : "Copy"}</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadScad}
-              className="tactile-key inline-flex h-[24px] items-center gap-1 rounded-[6px] px-2 text-[10px] font-medium text-[#232421] cursor-pointer"
+              className="tactile-key inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[10px] text-[#232421]"
             >
-              <Download className="h-2.5 w-2.5 text-[#62635d]" />
+              <Download className="h-3 w-3" />
               <span>.SCAD</span>
             </button>
           </div>
         </div>
-
-        {scadOpen && (
-          <div className="border-t border-[rgba(35,36,33,0.08)] bg-[#151916] p-3">
-            <pre className="studio-scroll max-h-[220px] overflow-auto mono-num text-[10.5px] leading-[1.5] text-[#d9f2dc] whitespace-pre">
-              {scadSource}
-            </pre>
-          </div>
+        {showScad && (
+          <pre className="studio-scroll mt-2.5 max-h-56 overflow-auto rounded-lg bg-[#1C1F1D] p-3 font-mono text-[10px] leading-relaxed text-[#D9F2DC]">
+            {scadSource}
+          </pre>
         )}
-      </section>
+      </div>
     </div>
   );
 }

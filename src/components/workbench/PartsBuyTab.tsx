@@ -1,552 +1,831 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Archive,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Copy,
   Download,
   ExternalLink,
   Info,
-  Package,
+  Loader2,
+  RefreshCw,
+  Search,
+  ShoppingCart,
+  Sparkles,
   Wrench,
 } from "lucide-react";
-import type { BomAnalysis, DeviceDesign, VendorGroup } from "@/types/hardware";
+import type { BomAnalysis, DeviceDesign } from "@/types/hardware";
+import type {
+  LiveShopResponse,
+  LiveVendorProduct,
+  ShoppedSlotResult,
+} from "@/types/sourcing";
 import { FIRST_TIMER_TOOLKIT } from "@/data/components";
 import { generateBomCsv } from "@/lib/hardware/bomEngine";
-import { TactileSwitch } from "@/components/ui/TactileSwitch";
 
 export interface PartsBuyTabProps {
   design: DeviceDesign;
   analysis: BomAnalysis;
   ownedIds: string[];
   onToggleOwned: (componentId: string) => void;
+  drawerItems: string[];
+  onToggleDrawerItem: (title: string) => void;
   hoveredPartId: string | null;
   selectedPartId: string | null;
   onHoverPart: (meshPartId: string | null) => void;
   onSelectPart: (meshPartId: string | null) => void;
 }
 
-const TOOLKIT_TOTAL = FIRST_TIMER_TOOLKIT.reduce((sum, t) => sum + t.priceUsd, 0);
+const VENDOR_BADGE_STYLE: Record<string, string> = {
+  adafruit: "bg-[#232421] text-[#FCFBF8]",
+  m5stack: "bg-[#1A4B8C] text-white",
+  pimoroni: "bg-[#8A2BE2]/15 text-[#5E1A9E]",
+  lilygo: "bg-[#347252]/15 text-[#225138]",
+};
+
+function buildLiveCsv(
+  design: DeviceDesign,
+  slots: ShoppedSlotResult[],
+  swappedMap: Record<string, LiveVendorProduct>,
+  drawerSet: Set<string>,
+): string {
+  const header = [
+    "Slot",
+    "Role",
+    "Vendor",
+    "Part Title",
+    "SKU",
+    "Qty",
+    "Live Price USD",
+    "Stock Status",
+    "In My Drawer",
+    "URL",
+    "Why",
+  ].join(",");
+  const esc = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
+  const rows = slots.map((slot) => {
+    const prod = swappedMap[slot.slotId] ?? slot.selected;
+    const owned = prod ? drawerSet.has(prod.title) : false;
+    return [
+      esc(slot.slotId),
+      esc(slot.role),
+      esc(prod?.vendorName ?? "Unresolved"),
+      esc(prod?.title ?? slot.query),
+      esc(prod?.sku ?? ""),
+      slot.quantity,
+      prod ? prod.priceUsd.toFixed(2) : "0.00",
+      esc(prod?.stockLabel ?? "Check vendor"),
+      owned ? "Yes" : "No",
+      esc(prod?.url ?? ""),
+      esc(slot.why),
+    ].join(",");
+  });
+  return [`# Detent Live BOM — ${design.code} ${design.name}`, header, ...rows].join("\n");
+}
 
 export function PartsBuyTab({
   design,
   analysis,
-  ownedIds,
-  onToggleOwned,
+  drawerItems,
+  onToggleDrawerItem,
   hoveredPartId,
   selectedPartId,
   onHoverPart,
   onSelectPart,
 }: PartsBuyTabProps) {
-  const [strategy, setStrategy] = useState<"fewest" | "lowest">("fewest");
-  const [checksOpen, setChecksOpen] = useState(true);
+  const [liveShop, setLiveShop] = useState<LiveShopResponse | null>(null);
+  const [isShopping, setIsShopping] = useState(false);
+  const [shopError, setShopError] = useState<string | null>(null);
+
+  const [swappedBySlot, setSwappedBySlot] = useState<
+    Record<string, LiveVendorProduct>
+  >({});
+  const [openSwapSlotId, setOpenSwapSlotId] = useState<string | null>(null);
+  const [showChecks, setShowChecks] = useState(false);
   const [includeToolkit, setIncludeToolkit] = useState(false);
-  const [copiedVendor, setCopiedVendor] = useState<string | null>(null);
-  const [downloadedCsv, setDownloadedCsv] = useState(false);
 
-  const ownedSet = useMemo(() => new Set(ownedIds), [ownedIds]);
+  // Live ad-hoc multi-vendor search bar
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<LiveVendorProduct[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [showSearchDrawer, setShowSearchDrawer] = useState(false);
 
-  const vendorGroups =
-    strategy === "fewest"
-      ? analysis.vendorGroupsFewest
-      : analysis.vendorGroupsLowest;
+  const drawerSet = useMemo(() => new Set(drawerItems), [drawerItems]);
 
-  const isSnapBuild = analysis.readinessTier === "snap";
-  const showToolkitSection = !isSnapBuild;
+  const runShopAgent = useCallback(async () => {
+    setIsShopping(true);
+    setShopError(null);
+    try {
+      const res = await fetch("/api/shop-bom", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          design,
+          ownedTitles: drawerItems,
+        }),
+      });
+      if (!res.ok) throw new Error(`Shop agent HTTP ${res.status}`);
+      const data = (await res.json()) as LiveShopResponse;
+      setLiveShop(data);
+      setSwappedBySlot({});
+    } catch (err) {
+      setShopError(
+        err instanceof Error ? err.message : "Live vendor lookup failed",
+      );
+    } finally {
+      setIsShopping(false);
+    }
+  }, [design, drawerItems]);
 
-  // Compute live total accounting for both owned items and optional toolkit
-  const livePartsTotal = useMemo(() => {
-    const base = analysis.lines.reduce((acc, line) => {
-      if (line.customPcbReplaced) return acc;
-      const isOwned = line.owned || ownedSet.has(line.component.id);
-      return isOwned ? acc : acc + line.lineTotalUsd;
-    }, 0);
-    return base + (showToolkitSection && includeToolkit ? TOOLKIT_TOTAL : 0);
-  }, [analysis.lines, ownedSet, showToolkitSection, includeToolkit]);
+  // Automatically shop live vendors whenever the design ID or slots change
+  const slotSignature = useMemo(
+    () =>
+      `${design.id}:${design.buildMode}:${design.modules.computeId}:${design.modules.displayId ?? "none"}:${design.modules.sensorIds.join(",")}:${design.modules.audioId ?? "none"}:${design.productBrief?.shoppingSlots.map((s) => s.query).join("|") ?? ""}`,
+    [design],
+  );
 
-  const readinessTone =
-    analysis.readinessTier === "snap"
-      ? {
-          bg: "rgba(52, 114, 82, 0.12)",
-          fg: "#347252",
-          dot: "#347252",
+  useEffect(() => {
+    void runShopAgent();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotSignature]);
+
+  const handleLiveSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+    setIsSearching(true);
+    setShowSearchDrawer(true);
+    try {
+      const res = await fetch(
+        `/api/source-parts?q=${encodeURIComponent(q)}&limit=4`,
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { results: LiveVendorProduct[] };
+        setSearchResults(data.results ?? []);
+      }
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Recompute live carts reflecting user swaps + My Hardware Drawer exclusions
+  const computedCarts = useMemo(() => {
+    if (!liveShop) return { carts: [], activeTotal: 0, inStockSlots: 0 };
+
+    const groups = new Map<
+      string,
+      {
+        vendor: LiveVendorProduct["vendor"];
+        vendorName: string;
+        items: Array<{
+          slotId: string;
+          role: string;
+          quantity: number;
+          product: LiveVendorProduct;
+        }>;
+        subtotalUsd: number;
+      }
+    >();
+
+    let activeTotal = 0;
+    let inStockSlots = 0;
+
+    for (const slot of liveShop.slots) {
+      const product = swappedBySlot[slot.slotId] ?? slot.selected;
+      if (!product) continue;
+      if (product.inStock) inStockSlots++;
+      if (drawerSet.has(product.title)) continue;
+
+      const lineTotal = product.priceUsd * slot.quantity;
+      activeTotal += lineTotal;
+
+      const existing = groups.get(product.vendor) ?? {
+        vendor: product.vendor,
+        vendorName: product.vendorName,
+        items: [],
+        subtotalUsd: 0,
+      };
+      existing.items.push({
+        slotId: slot.slotId,
+        role: slot.role,
+        quantity: slot.quantity,
+        product,
+      });
+      existing.subtotalUsd += lineTotal;
+      groups.set(product.vendor, existing);
+    }
+
+    const carts = Array.from(groups.values()).map((g) => {
+      const shopifyOrigin: Record<string, string> = {
+        m5stack: "https://shop.m5stack.com",
+        pimoroni: "https://shop.pimoroni.com",
+        lilygo: "https://lilygo.cc",
+      };
+      const origin = shopifyOrigin[g.vendor];
+      const variantCounts = new Map<number, number>();
+      for (const item of g.items) {
+        if (item.product.shopifyVariantId) {
+          variantCounts.set(
+            item.product.shopifyVariantId,
+            (variantCounts.get(item.product.shopifyVariantId) ?? 0) +
+              item.quantity,
+          );
         }
-      : analysis.readinessTier === "light"
-        ? {
-            bg: "rgba(184, 108, 22, 0.12)",
-            fg: "#b86c16",
-            dot: "#b86c16",
-          }
-        : {
-            bg: "rgba(35, 36, 33, 0.08)",
-            fg: "#232421",
-            dot: "#FA511B",
-          };
+      }
+      const cartUrl =
+        origin && variantCounts.size > 0
+          ? `${origin}/cart/${Array.from(variantCounts.entries())
+              .map(([vid, qty]) => `${vid}:${qty}`)
+              .join(",")}`
+          : undefined;
+
+      return {
+        ...g,
+        checkoutUrl: cartUrl,
+        isOneClickShopify: Boolean(cartUrl),
+      };
+    });
+
+    return { carts, activeTotal, inStockSlots };
+  }, [drawerSet, liveShop, swappedBySlot]);
+
+  const toolkitUsd = includeToolkit
+    ? FIRST_TIMER_TOOLKIT.reduce((s, t) => s + t.priceUsd, 0)
+    : 0;
+  const grandTotal =
+    (liveShop ? computedCarts.activeTotal : analysis.activeTotalUsd) +
+    toolkitUsd;
+
+  const handleDownloadCsv = () => {
+    const csv = liveShop
+      ? buildLiveCsv(design, liveShop.slots, swappedBySlot, drawerSet)
+      : generateBomCsv(analysis, design);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${design.code.toLowerCase()}-${design.id}-live-bom.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const warnCount = analysis.findings.filter((f) => f.severity === "warn").length;
 
-  const handleVendorAction = async (group: VendorGroup) => {
-    if (group.actionType === "digikey-paste" && group.digikeyPasteText) {
-      try {
-        await navigator.clipboard.writeText(group.digikeyPasteText);
-        setCopiedVendor(group.vendor);
-        window.setTimeout(() => setCopiedVendor(null), 1800);
-      } catch {
-        // Clipboard fallback ignored cleanly
-      }
-      return;
-    }
-
-    const unowned = group.items.filter(
-      (i) => !i.owned && !ownedSet.has(i.component.id) && !i.customPcbReplaced,
-    );
-    const targets = unowned.length > 0 ? unowned : group.items;
-    targets.forEach((item) => {
-      window.open(item.component.url, "_blank", "noopener,noreferrer");
-    });
-  };
-
-  const handleDownloadCsv = () => {
-    const csv = generateBomCsv(analysis, design);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${design.code.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-bom.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    setDownloadedCsv(true);
-    window.setTimeout(() => setDownloadedCsv(false), 1800);
-  };
-
   return (
     <div className="flex h-full flex-col">
-      <div className="studio-scroll flex-1 overflow-y-auto pr-0.5 flex flex-col gap-3.5 pb-4">
-        {/* Build Readiness Header */}
-        <section
-          className="rounded-[12px] p-3"
-          style={{
-            backgroundColor: "#f6f5f0",
-            border: "1px solid var(--hairline)",
-          }}
-        >
+      <div className="studio-scroll flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+        {/* Live Multi-Vendor Agent Status Header */}
+        <div className="rounded-xl border border-[#232421]/10 bg-[#F6F5F0] p-3.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span
-                className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium"
-                style={{
-                  backgroundColor: readinessTone.bg,
-                  color: readinessTone.fg,
-                }}
-              >
+              <div className="flex items-center gap-1.5">
                 <span
-                  className="h-[6px] w-[6px] rounded-full"
-                  style={{ backgroundColor: readinessTone.dot }}
+                  className={`h-2 w-2 rounded-full ${
+                    isShopping
+                      ? "animate-pulse bg-[#FA511B]"
+                      : "bg-[#347252]"
+                  }`}
                 />
-                {analysis.readinessLabel}
-              </span>
-              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#62635d]">
-                <span className="mono-num">{analysis.buildTimeHours} build</span>
-                <span className="text-[rgba(35,36,33,0.25)]">·</span>
-                <span className="mono-num">
-                  {analysis.lines.length} line items
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#232421]">
+                  {isShopping
+                    ? "SHOPPING 4 LIVE VENDORS…"
+                    : liveShop
+                      ? `LIVE IN-STOCK · ${computedCarts.inStockSlots}/${liveShop.totalSlots} VERIFIED`
+                      : "LIVE SHOP AGENT"}
                 </span>
               </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#62635D]">
+                <span>{analysis.readinessLabel}</span>
+                <span>·</span>
+                <span>{analysis.buildTimeHours}</span>
+                {drawerItems.length > 0 && (
+                  <>
+                    <span>·</span>
+                    <span className="text-[#347252]">
+                      {drawerItems.length} in drawer
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
+
             <div className="text-right">
               <div className="mono-num text-[20px] font-semibold leading-none text-[#232421]">
-                ${livePartsTotal.toFixed(0)}
+                ${grandTotal.toFixed(2)}
               </div>
-              <div className="mt-1 text-[9.5px] text-[#767770]">
-                Est. prices · excl. ship
-              </div>
+              <button
+                type="button"
+                onClick={() => void runShopAgent()}
+                disabled={isShopping}
+                className="mt-1 inline-flex items-center gap-1 font-mono text-[9.5px] font-medium uppercase tracking-wider text-[#AA3108] hover:underline disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-2.5 w-2.5 ${isShopping ? "animate-spin" : ""}`}
+                />
+                Re-check stock
+              </button>
             </div>
           </div>
-        </section>
 
-        {/* Compatibility & Engineering Checks */}
-        <section
-          className="rounded-[11px] overflow-hidden"
-          style={{
-            backgroundColor: "#fcfbf8",
-            border: "1px solid var(--hairline)",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setChecksOpen((o) => !o)}
-            className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-[#f6f5f0]/70 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-1.5">
-              <span className="engraved-label !text-[#232421]">
-                Engineering Checks
-              </span>
-              <span
-                className="mono-num rounded-full px-1.5 py-[1px] text-[9.5px]"
-                style={{
-                  backgroundColor:
-                    warnCount > 0
-                      ? "rgba(184, 108, 22, 0.14)"
-                      : "rgba(52, 114, 82, 0.12)",
-                  color: warnCount > 0 ? "#b86c16" : "#347252",
-                }}
-              >
-                {warnCount > 0
-                  ? `${warnCount} review`
-                  : `${analysis.findings.length} passed`}
-              </span>
-            </div>
-            {checksOpen ? (
-              <ChevronUp className="h-3.5 w-3.5 text-[#767770]" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-[#767770]" />
-            )}
-          </button>
-
-          {checksOpen && (
-            <div className="border-t border-[rgba(35,36,33,0.08)] px-2.5 py-2 flex flex-col gap-1.5">
-              {analysis.findings.map((finding) => {
-                const Icon =
-                  finding.severity === "ok"
-                    ? CheckCircle2
-                    : finding.severity === "warn"
-                      ? AlertTriangle
-                      : Info;
-                const iconColor =
-                  finding.severity === "ok"
-                    ? "#347252"
-                    : finding.severity === "warn"
-                      ? "#b86c16"
-                      : "#62635d";
-
-                return (
-                  <div
-                    key={finding.id}
-                    className="flex items-start gap-2 rounded-[8px] px-2 py-1.5"
-                    style={{
-                      backgroundColor:
-                        finding.severity === "warn"
-                          ? "rgba(184, 108, 22, 0.06)"
-                          : "#f6f5f0",
-                    }}
-                  >
-                    <Icon
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                      style={{ color: iconColor }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-medium text-[#232421] leading-snug">
-                        {finding.title}
-                      </div>
-                      <p className="mt-0.5 text-[10.5px] leading-[1.35] text-[#62635d]">
-                        {finding.detail}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+          {/* Live vendor telemetry strip */}
+          {liveShop && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#232421]/8 pt-2">
+              {(
+                Object.entries(liveShop.vendorStatus) as Array<
+                  [string, { ok: boolean; latencyMs: number; count: number }]
+                >
+              ).map(([vendor, st]) => (
+                <span
+                  key={vendor}
+                  className="inline-flex items-center gap-1 rounded-md bg-[#FCFBF8] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#62635D]"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      st.ok ? "bg-[#347252]" : "bg-[#B86C16]"
+                    }`}
+                  />
+                  {vendor}
+                  <span className="opacity-65">{st.latencyMs}ms</span>
+                </span>
+              ))}
             </div>
           )}
-        </section>
-
-        {/* Cart Strategy Switcher */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="engraved-label">Vendor Carts</span>
-          <div className="instrument-well inline-flex p-[2px]">
-            {(
-              [
-                { id: "fewest", label: "Fewest boxes" },
-                { id: "lowest", label: "Lowest price" },
-              ] as const
-            ).map((opt) => {
-              const active = strategy === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setStrategy(opt.id)}
-                  className="rounded-[6px] px-2.5 py-1 text-[10.5px] font-medium transition-all cursor-pointer"
-                  style={{
-                    backgroundColor: active ? "#fcfbf8" : "transparent",
-                    color: active ? "#232421" : "#62635d",
-                    boxShadow: active
-                      ? "0 1px 2px rgba(35,36,33,0.1)"
-                      : "none",
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
         </div>
 
-        {/* Vendor-Grouped Parts List */}
-        <div className="flex flex-col gap-3">
-          {vendorGroups.map((group) => {
-            const activeSubtotal = group.items.reduce((sum, item) => {
-              if (item.customPcbReplaced) return sum;
-              const isOwned = item.owned || ownedSet.has(item.component.id);
-              return isOwned ? sum : sum + item.lineTotalUsd;
-            }, 0);
+        {/* Live Cross-Vendor Search Bar (Search all ~6,000 Adafruit + M5Stack + Pimoroni + LilyGO parts!) */}
+        <form onSubmit={handleLiveSearch} className="relative">
+          <div className="instrument-well flex items-center gap-1.5 px-2.5 py-1.5">
+            <Search className="h-3.5 w-3.5 shrink-0 text-[#767770]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search live stock across 4 stores… e.g. mmwave, thermal, lora"
+              className="w-full bg-transparent text-[11.5px] text-[#232421] outline-none placeholder:text-[#767770]"
+            />
+            <button
+              type="submit"
+              disabled={isSearching}
+              className="rounded-md bg-[#232421] px-2 py-1 font-mono text-[9.5px] font-medium uppercase text-[#FCFBF8]"
+            >
+              {isSearching ? "…" : "Search"}
+            </button>
+          </div>
+          {showSearchDrawer && (
+            <div className="mt-1.5 rounded-xl border border-[#232421]/15 bg-[#FCFBF8] p-2.5 shadow-sm">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="engraved-label">
+                  LIVE STOCK RESULTS ({searchResults.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowSearchDrawer(false)}
+                  className="font-mono text-[9.5px] text-[#62635D] hover:text-[#232421]"
+                >
+                  Close
+                </button>
+              </div>
+              {searchResults.length === 0 ? (
+                <p className="text-[11px] text-[#62635D]">
+                  No live results for &ldquo;{searchQuery}&rdquo;. Try broader hardware keywords.
+                </p>
+              ) : (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto studio-scroll">
+                  {searchResults.slice(0, 8).map((prod) => (
+                    <a
+                      key={prod.id}
+                      href={prod.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 rounded-lg border border-[#232421]/8 bg-[#F6F5F0]/70 p-1.5 transition hover:border-[#FA511B]/40"
+                    >
+                      {prod.imageUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={prod.imageUrl}
+                          alt={prod.title}
+                          className="h-9 w-9 shrink-0 rounded-md object-cover bg-white"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[11px] font-medium text-[#232421]">
+                          {prod.title}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[9.5px]">
+                          <span
+                            className={`rounded px-1 py-0.2 ${
+                              VENDOR_BADGE_STYLE[prod.vendor] ??
+                              "bg-[#E7E5DF] text-[#232421]"
+                            }`}
+                          >
+                            {prod.vendorName}
+                          </span>
+                          <span
+                            className={
+                              prod.inStock
+                                ? "text-[#347252]"
+                                : "text-[#AA3108]"
+                            }
+                          >
+                            {prod.stockLabel}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mono-num shrink-0 text-[11px] font-semibold text-[#232421]">
+                        {prod.originalPriceText}
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </form>
 
-            const isCopied = copiedVendor === group.vendor;
+        {/* Engineering Compatibility Checks */}
+        {analysis.findings.length > 0 && (
+          <div className="rounded-xl border border-[#232421]/10 bg-[#FCFBF8]">
+            <button
+              type="button"
+              onClick={() => setShowChecks((v) => !v)}
+              className="flex w-full items-center justify-between px-3 py-2 text-left"
+            >
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#232421]">
+                {warnCount > 0 ? (
+                  <AlertTriangle className="h-3.5 w-3.5 text-[#B86C16]" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#347252]" />
+                )}
+                <span>
+                  {warnCount > 0
+                    ? `${warnCount} engineering check${warnCount > 1 ? "s" : ""} to note`
+                    : `${analysis.findings.length} compatibility checks passed`}
+                </span>
+              </span>
+              {showChecks ? (
+                <ChevronUp className="h-3.5 w-3.5 text-[#62635D]" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-[#62635D]" />
+              )}
+            </button>
+            {showChecks && (
+              <div className="space-y-1.5 border-t border-[#232421]/8 px-3 py-2">
+                {analysis.findings.map((f) => (
+                  <div
+                    key={f.id}
+                    className="flex items-start gap-2 text-[11px] leading-snug text-[#4C4D48]"
+                  >
+                    {f.severity === "warn" ? (
+                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-[#B86C16]" />
+                    ) : (
+                      <Info className="mt-0.5 h-3 w-3 shrink-0 text-[#347252]" />
+                    )}
+                    <div>
+                      <span className="font-semibold text-[#232421]">
+                        {f.title}:
+                      </span>{" "}
+                      {f.detail}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 1-Click Live Vendor Checkout Carts */}
+        {liveShop && computedCarts.carts.length > 0 && (
+          <div className="space-y-2">
+            <div className="engraved-label">
+              STREAMLINED VENDOR CHECKOUT ({computedCarts.carts.length} STORE
+              {computedCarts.carts.length > 1 ? "S" : ""})
+            </div>
+            {computedCarts.carts.map((cart) => (
+              <div
+                key={cart.vendor}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#232421]/12 bg-[#FCFBF8] px-3 py-2.5"
+              >
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
+                        VENDOR_BADGE_STYLE[cart.vendor] ?? "bg-[#232421] text-white"
+                      }`}
+                    >
+                      {cart.vendorName}
+                    </span>
+                    <span className="mono-num text-[11px] font-semibold text-[#232421]">
+                      ${cart.subtotalUsd.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] text-[#62635D]">
+                    {cart.items.length} in-stock item
+                    {cart.items.length > 1 ? "s" : ""}
+                  </div>
+                </div>
+
+                {cart.isOneClickShopify && cart.checkoutUrl ? (
+                  <a
+                    href={cart.checkoutUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="tactile-key-signal inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                  >
+                    <ShoppingCart className="h-3 w-3" />
+                    <span>1-Click Cart</span>
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cart.items.forEach((it) => {
+                        window.open(it.product.url, "_blank", "noopener,noreferrer");
+                      });
+                    }}
+                    className="tactile-key inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-[#232421]"
+                  >
+                    <span>Open {cart.items.length} Tabs</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Live Curated Part Slots */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="engraved-label">
+              LIVE SOURCED PARTS ({liveShop?.slots.length ?? 0} SLOTS)
+            </span>
+            {shopError && (
+              <span className="text-[10.5px] text-[#AA3108]">{shopError}</span>
+            )}
+          </div>
+
+          {isShopping && !liveShop && (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#232421]/10 bg-[#F6F5F0] py-10 text-center">
+              <Loader2 className="h-5 w-5 animate-spin text-[#FA511B]" />
+              <div className="text-[12px] font-medium text-[#232421]">
+                Checking real-time inventory across Adafruit, M5Stack, Pimoroni &amp; LilyGO…
+              </div>
+              <div className="text-[11px] text-[#62635D]">
+                Auto-substituting any out-of-stock modules
+              </div>
+            </div>
+          )}
+
+          {liveShop?.slots.map((slot) => {
+            const product = swappedBySlot[slot.slotId] ?? slot.selected;
+            const inDrawer = product ? drawerSet.has(product.title) : false;
+            const isHighlighted =
+              slot.meshPartId &&
+              (hoveredPartId === slot.meshPartId ||
+                selectedPartId === slot.meshPartId);
+            const swapOpen = openSwapSlotId === slot.slotId;
 
             return (
               <div
-                key={group.vendor}
-                className="rounded-[12px] overflow-hidden"
-                style={{
-                  backgroundColor: "#fcfbf8",
-                  border: "1px solid var(--hairline)",
-                }}
+                key={slot.slotId}
+                onMouseEnter={() =>
+                  slot.meshPartId && onHoverPart(slot.meshPartId)
+                }
+                onMouseLeave={() => onHoverPart(null)}
+                onClick={() =>
+                  slot.meshPartId && onSelectPart(slot.meshPartId)
+                }
+                className={`rounded-xl border p-3 transition ${
+                  isHighlighted
+                    ? "border-[#FA511B] bg-[#FFFBF8] shadow-xs"
+                    : inDrawer
+                      ? "border-[#232421]/8 bg-[#F6F5F0]/55 opacity-70"
+                      : "border-[#232421]/10 bg-[#FCFBF8] hover:border-[#232421]/25"
+                }`}
               >
-                {/* Vendor Group Header */}
-                <div className="flex items-center justify-between gap-2 bg-[#f6f5f0] px-3 py-2 border-b border-[rgba(35,36,33,0.08)]">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <Package className="h-3.5 w-3.5 shrink-0 text-[#62635d]" />
-                    <span className="text-[11.5px] font-semibold text-[#232421] truncate">
-                      {group.vendorName}
-                    </span>
-                    <span className="mono-num text-[10px] text-[#767770]">
-                      ({group.items.length})
-                    </span>
-                  </div>
-                  <span className="mono-num text-[11.5px] font-medium text-[#232421]">
-                    ${activeSubtotal.toFixed(2)}
-                  </span>
-                </div>
+                <div className="flex items-start gap-2.5">
+                  {product?.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={product.imageUrl}
+                      alt={product.title}
+                      className="h-12 w-12 shrink-0 rounded-lg border border-[#232421]/10 bg-white object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#E7E5DF] font-mono text-[9px] text-[#62635D]">
+                      PART
+                    </div>
+                  )}
 
-                {/* Part Rows */}
-                <div className="divide-y divide-[rgba(35,36,33,0.07)]">
-                  {group.items.map((item) => {
-                    const comp = item.component;
-                    const isOwned = item.owned || ownedSet.has(comp.id);
-                    const isHovered = hoveredPartId === comp.meshPartId;
-                    const isSelected = selectedPartId === comp.meshPartId;
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="engraved-label text-[#AA3108]">
+                        {slot.role}
+                      </span>
+                      {product && (
+                        <span className="mono-num text-[12px] font-semibold text-[#232421]">
+                          {product.originalPriceText}
+                          {slot.quantity > 1 && ` ×${slot.quantity}`}
+                        </span>
+                      )}
+                    </div>
 
-                    return (
-                      <div
-                        key={comp.id}
-                        onMouseEnter={() => onHoverPart(comp.meshPartId)}
-                        onMouseLeave={() => onHoverPart(null)}
-                        onClick={() =>
-                          onSelectPart(isSelected ? null : comp.meshPartId)
-                        }
-                        className="group px-3 py-2.5 transition-colors cursor-pointer"
-                        style={{
-                          backgroundColor: isSelected
-                            ? "rgba(250, 81, 27, 0.065)"
-                            : isHovered
-                              ? "rgba(35, 36, 33, 0.03)"
-                              : "transparent",
-                          opacity: isOwned || item.customPcbReplaced ? 0.62 : 1,
-                        }}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              {isSelected && (
-                                <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-[#FA511B]" />
-                              )}
-                              <span
-                                className={`text-[12px] font-medium leading-snug text-[#232421] ${
-                                  isOwned ? "line-through" : ""
-                                }`}
-                              >
-                                {comp.name}
-                              </span>
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
-                              <span className="mono-num rounded bg-[#e7e5df]/80 px-1.5 py-[1px] text-[9px] text-[#62635d]">
-                                {comp.bus}
-                              </span>
-                              {comp.voltageV > 0 && (
-                                <span className="mono-num rounded bg-[#e7e5df]/80 px-1.5 py-[1px] text-[9px] text-[#62635d]">
-                                  {comp.voltageV}V
-                                </span>
-                              )}
-                              {item.customPcbReplaced && (
-                                <span className="mono-num rounded bg-[#347252]/12 px-1.5 py-[1px] text-[9px] text-[#347252]">
-                                  On Carrier PCB
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="text-right shrink-0">
-                            <div className="mono-num text-[11.5px] font-medium text-[#232421]">
-                              ${item.lineTotalUsd.toFixed(2)}
-                            </div>
-                            <div className="mono-num text-[9.5px] text-[#767770]">
-                              ×{item.quantity}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Plain-English "Why this part" */}
-                        <p className="mt-1.5 text-[10.5px] leading-[1.38] text-[#62635d]">
-                          {comp.why}
-                        </p>
-
-                        {/* Row footer controls: Have it + Direct vendor link */}
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <label
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1.5 text-[10.5px] text-[#62635d] hover:text-[#232421] cursor-pointer select-none"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isOwned}
-                              onChange={() => onToggleOwned(comp.id)}
-                              className="h-3.5 w-3.5 rounded accent-[#FA511B] cursor-pointer"
-                            />
-                            <span>I already have</span>
-                          </label>
-
-                          <a
-                            href={comp.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 mono-num text-[10px] text-[#62635d] hover:text-[#FA511B] transition-colors"
-                          >
-                            <span>{comp.vendorSku}</span>
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Per-vendor honest action bar */}
-                <div className="bg-[#f6f5f0]/70 px-3 py-2 border-t border-[rgba(35,36,33,0.08)]">
-                  <button
-                    type="button"
-                    onClick={() => handleVendorAction(group)}
-                    className="tactile-key flex h-[30px] w-full items-center justify-center gap-1.5 rounded-[7px] text-[11px] font-medium text-[#232421] cursor-pointer"
-                  >
-                    {group.actionType === "digikey-paste" ? (
-                      isCopied ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#347252]" />
-                          <span className="text-[#347252]">
-                            Copied DigiKey BOM Paste List
-                          </span>
-                        </>
+                    <div className="mt-0.5 text-[12px] font-semibold leading-snug text-[#232421]">
+                      {product ? (
+                        <a
+                          href={product.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="hover:text-[#FA511B] hover:underline"
+                        >
+                          {product.title}
+                        </a>
                       ) : (
-                        <>
-                          <Copy className="h-3 w-3 text-[#62635d]" />
-                          <span>Copy DigiKey BOM paste list</span>
-                        </>
-                      )
-                    ) : (
-                      <>
-                        <ExternalLink className="h-3 w-3 text-[#62635d]" />
-                        <span>{group.actionLabel || `Open all ${group.vendorName} tabs`}</span>
-                      </>
+                        `Search "${slot.query}"`
+                      )}
+                    </div>
+
+                    {product && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${
+                            VENDOR_BADGE_STYLE[product.vendor] ??
+                            "bg-[#E7E5DF] text-[#232421]"
+                          }`}
+                        >
+                          {product.vendorName}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[9px] font-medium ${
+                            product.inStock
+                              ? "bg-[#347252]/12 text-[#347252]"
+                              : "bg-[#FA511B]/12 text-[#AA3108]"
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              product.inStock ? "bg-[#347252]" : "bg-[#FA511B]"
+                            }`}
+                          />
+                          {product.stockLabel}
+                        </span>
+                      </div>
                     )}
-                  </button>
+
+                    {/* Out-of-stock rescue callout! */}
+                    {slot.rescuedFromOutOfStock && !swappedBySlot[slot.slotId] && (
+                      <div className="mt-1.5 flex items-center gap-1 rounded-md bg-[#B86C16]/10 px-2 py-1 text-[10px] text-[#8A500C]">
+                        <Sparkles className="h-3 w-3 shrink-0" />
+                        <span>
+                          Auto-rescued: {slot.rescuedFromOutOfStock.originalTitle} was out of stock
+                        </span>
+                      </div>
+                    )}
+
+                    <p className="mt-1.5 text-[11px] leading-snug text-[#62635D]">
+                      {slot.why}
+                    </p>
+
+                    <div
+                      className="mt-2 flex items-center justify-between gap-2 border-t border-[#232421]/6 pt-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {product && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleDrawerItem(product.title)}
+                          className={`inline-flex items-center gap-1 text-[10.5px] font-medium transition ${
+                            inDrawer
+                              ? "text-[#347252]"
+                              : "text-[#62635D] hover:text-[#232421]"
+                          }`}
+                        >
+                          {inDrawer ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <Archive className="h-3 w-3" />
+                          )}
+                          <span>
+                            {inDrawer ? "In my drawer" : "Already have it"}
+                          </span>
+                        </button>
+                      )}
+
+                      {slot.alternatives.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenSwapSlotId((prev) =>
+                              prev === slot.slotId ? null : slot.slotId,
+                            )
+                          }
+                          className="font-mono text-[10px] font-medium text-[#AA3108] hover:underline"
+                        >
+                          {swapOpen
+                            ? "Hide options"
+                            : `Swap (${slot.alternatives.length} live)`}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Cross-vendor live alternatives swapper */}
+                    {swapOpen && (
+                      <div
+                        className="mt-2 space-y-1.5 border-t border-[#232421]/10 pt-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {slot.alternatives.map((alt) => {
+                          const isSelected = product?.id === alt.id;
+                          return (
+                            <button
+                              key={alt.id}
+                              type="button"
+                              onClick={() => {
+                                setSwappedBySlot((prev) => ({
+                                  ...prev,
+                                  [slot.slotId]: alt,
+                                }));
+                                setOpenSwapSlotId(null);
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[10.5px] transition ${
+                                isSelected
+                                  ? "border-[#FA511B] bg-[#FA511B]/8"
+                                  : "border-[#232421]/10 bg-[#F6F5F0] hover:border-[#232421]/25"
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-medium text-[#232421]">
+                                  {alt.title}
+                                </div>
+                                <div className="font-mono text-[9px] text-[#62635D]">
+                                  {alt.vendorName} · {alt.stockLabel}
+                                </div>
+                              </div>
+                              <span className="mono-num shrink-0 font-semibold text-[#232421]">
+                                {alt.originalPriceText}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
 
-        {/* First-Timer Tool Kit Toggle (automatically hidden for 0-solder Snap builds) */}
-        {showToolkitSection && (
-          <section
-            className="rounded-[12px] overflow-hidden"
-            style={{
-              backgroundColor: "#f6f5f0",
-              border: "1px solid var(--hairline)",
-            }}
-          >
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <Wrench className="h-3.5 w-3.5 shrink-0 text-[#62635d]" />
-                <div className="min-w-0">
-                  <div className="text-[11.5px] font-medium text-[#232421]">
-                    First-Timer Tool Kit{" "}
-                    <span className="mono-num text-[#62635d]">
-                      (+${TOOLKIT_TOTAL.toFixed(0)})
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-[#767770] truncate">
-                    Pinecil V2 + solder + cutters + heat-set tip
-                  </div>
-                </div>
-              </div>
-              <TactileSwitch
+        {/* Optional First-Timer Bench Tool Kit (auto-hidden on Zero-Solder Snap builds) */}
+        {analysis.readinessTier !== "snap" && (
+          <div className="rounded-xl border border-[#232421]/10 bg-[#F6F5F0] p-3">
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-[11.5px] font-medium text-[#232421]">
+                <Wrench className="h-3.5 w-3.5 text-[#62635D]" />
+                <span>Include First-Timer Bench Kit (+$58)</span>
+              </span>
+              <input
+                type="checkbox"
                 checked={includeToolkit}
-                onChange={setIncludeToolkit}
-                label="Include first-timer soldering toolkit"
+                onChange={(e) => setIncludeToolkit(e.target.checked)}
+                className="h-4 w-4 accent-[#FA511B]"
               />
-            </div>
-
+            </label>
             {includeToolkit && (
-              <div className="border-t border-[rgba(35,36,33,0.08)] bg-[#fcfbf8] divide-y divide-[rgba(35,36,33,0.06)]">
+              <div className="mt-2 space-y-1 border-t border-[#232421]/8 pt-2 text-[10.5px] text-[#62635D]">
                 {FIRST_TIMER_TOOLKIT.map((tool) => (
-                  <div
-                    key={tool.id}
-                    className="flex items-start justify-between gap-2 px-3 py-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <a
-                        href={tool.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#232421] hover:text-[#FA511B]"
-                      >
-                        <span>{tool.name}</span>
-                        <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                      </a>
-                      <p className="mt-0.5 text-[10px] leading-[1.35] text-[#62635d]">
-                        {tool.why}
-                      </p>
-                    </div>
-                    <span className="mono-num text-[11px] font-medium text-[#232421] shrink-0">
-                      ${tool.priceUsd.toFixed(0)}
-                    </span>
+                  <div key={tool.id} className="flex justify-between">
+                    <span>{tool.name}</span>
+                    <span className="mono-num">${tool.priceUsd}</span>
                   </div>
                 ))}
               </div>
             )}
-          </section>
+          </div>
         )}
       </div>
 
-      {/* Pinned Footer Action */}
-      <div className="border-t border-[var(--hairline)] pt-3 mt-1 flex items-center justify-between gap-3">
+      {/* Pinned Footer */}
+      <div className="flex items-center justify-between gap-3 border-t border-[#232421]/10 bg-[#FCFBF8] px-5 py-3.5">
         <div>
-          <span className="engraved-label block !text-[9px]">Active Total</span>
-          <span className="mono-num text-[15px] font-semibold text-[#232421]">
-            ${livePartsTotal.toFixed(2)}
-          </span>
+          <div className="engraved-label">LIVE ACTIVE TOTAL</div>
+          <div className="mono-num text-[17px] font-semibold text-[#232421]">
+            ${grandTotal.toFixed(2)}
+          </div>
         </div>
         <button
           type="button"
           onClick={handleDownloadCsv}
-          className="tactile-key-signal flex h-[36px] flex-1 items-center justify-center gap-1.5 rounded-[9px] px-3 text-[12px] font-medium cursor-pointer"
+          className="tactile-key-signal inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-[12px] font-medium"
         >
-          {downloadedCsv ? (
-            <>
-              <Check className="h-3.5 w-3.5" />
-              <span>Downloaded BOM CSV</span>
-            </>
-          ) : (
-            <>
-              <Download className="h-3.5 w-3.5" />
-              <span>Download BOM CSV</span>
-            </>
-          )}
+          <Download className="h-3.5 w-3.5" />
+          <span>Download Live BOM CSV</span>
         </button>
       </div>
     </div>

@@ -772,6 +772,404 @@ function drawWhyfinder(
   ctx.fillText(facts[pageIdx], pad + 72, cardY + cardH * 0.5);
 }
 
+function drawBeacon(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.06);
+
+  // Header: LoRa radio channel + live animated RSSI signal bars
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("BEACON · 915MHz", pad, pad);
+
+  // RSSI 5-bar meter top-right
+  const rssiBars = 5;
+  const activeBars = 4 + (Math.sin(timeSec * 1.4) > 0.45 ? 1 : 0);
+  const barW = 6;
+  const barGap = 4;
+  const meterRight = w - pad;
+  const meterBaseY = pad + Math.round(h * 0.062);
+
+  for (let i = 0; i < rssiBars; i++) {
+    const bh = 6 + i * 4;
+    const bx = meterRight - (rssiBars - i) * (barW + barGap);
+    ctx.fillStyle = i < activeBars ? p.secondary : p.dim;
+    ctx.fillRect(bx, meterBaseY - bh, barW, bh);
+  }
+
+  ctx.fillStyle = p.muted;
+  ctx.textAlign = "right";
+  ctx.font = `600 ${Math.round(h * 0.048)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText("-74 dBm", meterRight - rssiBars * (barW + barGap) - 8, pad + 2);
+  ctx.textAlign = "left";
+
+  // Distance & bearing telemetry banner
+  const bearings = [
+    { dist: "1.4 KM", dir: "NW" },
+    { dist: "0.8 KM", dir: "NNW" },
+    { dist: "2.1 KM", dir: "W" },
+    { dist: "1.1 KM", dir: "N" },
+  ];
+  const bIdx = ((sim.encoderSteps % bearings.length) + bearings.length) % bearings.length;
+  const nav = bearings[bIdx];
+
+  const navY = Math.round(h * 0.16);
+  const navH = Math.round(h * 0.16);
+  ctx.fillStyle = p.surface;
+  ctx.beginPath();
+  ctx.roundRect(pad, navY, w - pad * 2, navH, 8);
+  ctx.fill();
+
+  // Pulsing radio ping beacon dot
+  const ping = 0.45 + 0.55 * Math.abs(Math.sin(timeSec * (sim.isRunning ? 4.2 : 1.6)));
+  ctx.fillStyle = p.accent;
+  ctx.globalAlpha = ping;
+  ctx.beginPath();
+  ctx.arc(pad + 18, navY + navH * 0.5, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.095)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${nav.dist} · ${nav.dir}`, pad + 34, navY + navH * 0.5);
+
+  ctx.fillStyle = p.secondary;
+  ctx.textAlign = "right";
+  ctx.font = `600 ${Math.round(h * 0.056)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText("LINK OK", w - pad - 12, navY + navH * 0.5);
+  ctx.textAlign = "left";
+
+  // Live short LoRa message log
+  const msgTop = Math.round(h * 0.38);
+  const rowH = Math.round(h * 0.165);
+  const msgGap = 10;
+
+  const extraReplies = [
+    "BASE: COPY · CAMPFIRE LIT",
+    "YOU: WATER REFILLED",
+    "BASE: TRAIL CLEAR AHEAD",
+  ];
+  const showThird = sim.completedCount > 0 || sim.activeKeyIndex !== null;
+
+  const rows: Array<{ sender: "BASE" | "YOU"; text: string; highlight?: boolean }> = [
+    { sender: "BASE", text: "BASE: MEET AT RIDGE" },
+    { sender: "YOU", text: "YOU: 5 MIN OUT", highlight: true },
+  ];
+  if (showThird) {
+    const pick = extraReplies[sim.completedCount % extraReplies.length];
+    rows[0] = { sender: "BASE", text: "BASE: MEET AT RIDGE" };
+    rows[1] = {
+      sender: pick.startsWith("YOU") ? "YOU" : "BASE",
+      text: pick,
+      highlight: true,
+    };
+  }
+
+  rows.forEach((row, idx) => {
+    const ry = msgTop + idx * (rowH + msgGap);
+    ctx.fillStyle = row.highlight ? p.accentSoft : p.surface;
+    ctx.beginPath();
+    ctx.roundRect(pad, ry, w - pad * 2, rowH, 7);
+    ctx.fill();
+
+    // Left accent bar for outgoing / fresh message
+    ctx.fillStyle = row.sender === "YOU" ? p.accent : p.secondary;
+    ctx.fillRect(pad, ry + 6, 4, rowH - 12);
+
+    ctx.fillStyle = p.fg;
+    ctx.font = `700 ${Math.round(h * 0.068)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "middle";
+    ctx.fillText(row.text, pad + 16, ry + rowH * 0.5);
+  });
+
+  // Bottom off-grid status footer
+  ctx.strokeStyle = p.dim;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(pad, h * 0.81);
+  ctx.lineTo(w - pad, h * 0.81);
+  ctx.stroke();
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.055)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText(
+    sim.isRunning ? "TX PING · CH 04 · AES-256" : "OFF-GRID · 2.0 MI RANGE",
+    pad,
+    h - pad * 0.72,
+  );
+  ctx.textAlign = "right";
+  ctx.fillStyle = p.fg;
+  ctx.fillText("94%", w - pad, h - pad * 0.72);
+  ctx.textAlign = "left";
+}
+
+function drawLoom(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.058);
+  const chords = ["Cmaj9", "Fmaj7", "Dm9", "G13", "Am9", "Ebmaj7"];
+  const chordIdx = ((sim.encoderSteps % chords.length) + chords.length) % chords.length;
+  const chord = chords[chordIdx];
+  const bpm = Math.max(76, Math.min(156, 112 + (sim.timerMinutes - 25) * 2));
+
+  // Header
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.056)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("LOOM · POCKET GROOVE", pad, pad);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = p.accent;
+  ctx.fillText(`${bpm} BPM`, w - pad, pad);
+  ctx.textAlign = "left";
+
+  // Active chord badge + tape level meters
+  const heroY = Math.round(h * 0.16);
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.165)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText(chord, pad, heroY);
+
+  // Dual mini VU level bars on top-right
+  const vuX = Math.round(w * 0.58);
+  const vuW = w - pad - vuX;
+  for (let ch = 0; ch < 2; ch++) {
+    const vy = heroY + 8 + ch * 18;
+    ctx.fillStyle = p.surface;
+    ctx.fillRect(vuX, vy, vuW, 10);
+    const level = sim.isRunning
+      ? 0.35 + 0.58 * Math.abs(Math.sin(timeSec * (7.5 + ch * 2.1) + chordIdx))
+      : 0.22 + ch * 0.08;
+    ctx.fillStyle = ch === 0 ? p.accent : p.secondary;
+    ctx.fillRect(vuX, vy, Math.round(vuW * level), 10);
+  }
+
+  // 4-lane × 8-step drum & chord matrix
+  const lanes = [
+    { name: "CHD", pat: [1, 0, 0, 1, 0, 0, 1, 0] },
+    { name: "HAT", pat: [1, 1, 1, 1, 1, 1, 1, 1] },
+    { name: "SNR", pat: [0, 0, 1, 0, 0, 0, 1, 0] },
+    { name: "KCK", pat: [1, 0, 0, 0, 1, 0, 1, 0] },
+  ];
+  const gridTop = Math.round(h * 0.41);
+  const laneH = Math.round(h * 0.095);
+  const laneGap = 7;
+  const labelW = 54;
+  const stepGap = 5;
+  const stepW = (w - pad * 2 - labelW - stepGap * 7) / 8;
+  const activeStep = sim.isRunning
+    ? Math.floor((timeSec * (bpm / 60) * 2) % 8)
+    : ((sim.encoderSteps % 8) + 8) % 8;
+
+  lanes.forEach((lane, rowIdx) => {
+    const ry = gridTop + rowIdx * (laneH + laneGap);
+    ctx.fillStyle = p.muted;
+    ctx.font = `600 ${Math.round(h * 0.05)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "middle";
+    ctx.fillText(lane.name, pad, ry + laneH * 0.5);
+
+    for (let s = 0; s < 8; s++) {
+      const sx = pad + labelW + s * (stepW + stepGap);
+      const isHit = lane.pat[(s + (rowIdx === 0 ? chordIdx : 0)) % 8] === 1;
+      const isHead = s === activeStep;
+
+      ctx.fillStyle = isHead
+        ? isHit
+          ? p.accent
+          : p.secondary
+        : isHit
+          ? p.fg
+          : p.surface;
+      ctx.beginPath();
+      ctx.roundRect(sx, ry, stepW, laneH, 4);
+      ctx.fill();
+    }
+  });
+
+  // Footer status
+  ctx.fillStyle = p.muted;
+  ctx.font = `500 ${Math.round(h * 0.052)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText(
+    sim.isRunning ? "PLAYING · TAPE SAT 35%" : "PRESS KEY TO STRUM · TURN KNOB",
+    pad,
+    h - pad * 0.65,
+  );
+}
+
+function drawTouchstone(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.065);
+  const tracks = [
+    { title: "KIND OF BLUE", meta: "SIDE A · 04:12" },
+    { title: "FOREST RAIN", meta: "FIELD TAPE · 18:00" },
+    { title: "BEDTIME TALES", meta: "CHAPTER 03 · 11:40" },
+    { title: "SUNDAY BACH", meta: "CELLO SUITE NO.1" },
+  ];
+  const idx = ((sim.encoderSteps + sim.completedCount) % tracks.length + tracks.length) % tracks.length;
+  const track = tracks[idx];
+  const brass = p.isLight ? "#5B4A2A" : "#D4A84E";
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("TOUCHSTONE · NFC DECK", pad, pad);
+
+  // Concentric spinning token icon on left
+  const cx = pad + Math.round(w * 0.16);
+  const cy = Math.round(h * 0.52);
+  const r = Math.round(Math.min(w, h) * 0.21);
+  [1, 0.72, 0.44].forEach((scale, i) => {
+    ctx.strokeStyle = i === 0 ? brass : p.dim;
+    ctx.lineWidth = i === 0 ? 2.5 : 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * scale, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  const angle = sim.isRunning ? timeSec * 1.8 : sim.encoderSteps * 0.4;
+  ctx.fillStyle = p.accent;
+  ctx.beginPath();
+  ctx.arc(cx + Math.cos(angle) * r * 0.58, cy + Math.sin(angle) * r * 0.58, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Track details on right
+  const tx = cx + r + 24;
+  ctx.fillStyle = brass;
+  ctx.font = `600 ${Math.round(h * 0.056)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText("WOOD TOKEN #0" + (idx + 1), tx, h * 0.37);
+
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.095)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(track.title, tx, h * 0.52);
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `500 ${Math.round(h * 0.06)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(track.meta, tx, h * 0.66);
+
+  ctx.textBaseline = "bottom";
+  ctx.fillText(sim.isRunning ? "PLAYING · NO SCREEN REQUIRED" : "PLACE WOODEN TOKEN TO PLAY", pad, h - pad * 0.7);
+}
+
+function drawHearth(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.065);
+  const kelvin = 1800 + ((((sim.encoderSteps % 8) + 8) % 8) * 150);
+  const warmth = 0.45 + 0.35 * Math.sin(timeSec * 1.4);
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("HEARTH · AMBIENT LAMP", pad, pad);
+
+  // 5×5 warm ember matrix preview on left
+  const gridX = pad;
+  const gridY = Math.round(h * 0.24);
+  const cell = Math.round(Math.min(w * 0.36, h * 0.54) / 5);
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      const dist = Math.hypot(r - 2, c - 2);
+      const glow = Math.max(0.18, 1 - dist * 0.26 + Math.sin(timeSec * 2 + r + c) * 0.08);
+      ctx.fillStyle = p.accent;
+      ctx.globalAlpha = Math.min(1, glow * (0.65 + warmth * 0.35));
+      ctx.beginPath();
+      ctx.arc(gridX + c * cell + cell * 0.5, gridY + r * cell + cell * 0.5, cell * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Color temperature & calm readout on right
+  const rx = gridX + cell * 5 + 24;
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.16)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${kelvin}K`, rx, h * 0.42);
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.064)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(kelvin < 2200 ? "CANDLE EMBER" : kelvin < 2600 ? "WARM HONEY" : "SOFT DAWN", rx, h * 0.6);
+
+  ctx.textBaseline = "bottom";
+  ctx.fillText("TURN KNOB TO SHIFT WARMTH", pad, h - pad * 0.7);
+}
+
+function drawChit(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+): void {
+  const pad = Math.round(w * 0.065);
+  const chitNum = String(42 + sim.completedCount).padStart(3, "0");
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("CHIT · 58MM THERMAL", pad, pad);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = p.accent;
+  ctx.fillText(`#${chitNum}`, w - pad, pad);
+  ctx.textAlign = "left";
+
+  // Ticket preview box
+  const boxY = Math.round(h * 0.2);
+  const boxH = Math.round(h * 0.58);
+  ctx.fillStyle = p.surface;
+  ctx.beginPath();
+  ctx.roundRect(pad, boxY, w - pad * 2, boxH, 8);
+  ctx.fill();
+
+  const lines = [
+    "TODAY'S MISSION",
+    "· BREW POUR-OVER",
+    "· NO PHONE TIL 9AM",
+    "· 25 MIN DEEP BLOCK",
+  ];
+  lines.forEach((line, idx) => {
+    ctx.fillStyle = idx === 0 ? p.accent : p.fg;
+    ctx.font = `${idx === 0 ? 700 : 600} ${Math.round(h * 0.068)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "top";
+    ctx.fillText(line, pad + 16, boxY + 16 + idx * Math.round(h * 0.115));
+  });
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.054)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText("PRESS KEY TO PRINT TICKET", pad, h - pad * 0.65);
+  ctx.textAlign = "right";
+  ctx.fillText("84% ROLL", w - pad, h - pad * 0.65);
+  ctx.textAlign = "left";
+}
+
 function drawCustom(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -849,6 +1247,21 @@ export function drawDeviceDisplay(
   ctx.fillRect(0, 0, width, height);
 
   switch (design.display.theme) {
+    case "beacon":
+      drawBeacon(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "loom":
+      drawLoom(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "touchstone":
+      drawTouchstone(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "hearth":
+      drawHearth(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "chit":
+      drawChit(ctx, width, height, palette, sim);
+      break;
     case "sidequest":
       drawSidequest(ctx, width, height, palette, sim, timeSec);
       break;

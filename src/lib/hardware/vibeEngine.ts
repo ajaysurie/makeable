@@ -1,12 +1,15 @@
+import { buildShoppingSlotsForDesign } from "@/data/capabilities";
 import { DEFAULT_DESIGN, STARTER_PRESETS } from "@/data/presets";
 import { generateFirmwareForDesign } from "@/lib/hardware/bomEngine";
 import type {
   BuildDepth,
   DeviceDesign,
   DisplayTech,
+  DistinctiveHardwareFeatures,
   FormFactorId,
   LivingPlace,
   MaterialId,
+  ProductBrief,
   RadioProfile,
   SparkVibeLevel,
   TactileFeel,
@@ -31,19 +34,19 @@ export const VIBE_DIAL_META: {
     prompt: "Pick the natural habitat for this object",
     options: [
       { id: "pocket", label: "Pocket", short: "Pocket", hint: "Everyday carry field companion" },
-      { id: "desk", label: "Desk", short: "Desk", hint: "Weighted wedge under the monitor" },
-      { id: "wall", label: "Wall / Fridge", short: "Wall", hint: "Slim magnetic glanceable tile" },
-      { id: "trail", label: "Trail", short: "Trail", hint: "Rugged outdoor relic or scanner" },
+      { id: "desk", label: "Desk", short: "Desk", hint: "Weighted wedge or counter printer" },
+      { id: "wall", label: "Wall / Room", short: "Wall", hint: "Slim magnetic tile or ambient light totem" },
+      { id: "trail", label: "Trail", short: "Trail", hint: "Rugged off-grid radio or field scanner" },
     ],
   },
   feel: {
     label: "How it feels",
     prompt: "Choose the primary physical interaction",
     options: [
-      { id: "still", label: "Still", short: "Still", hint: "Calm glanceable surface, minimal buttons" },
+      { id: "still", label: "Still", short: "Still", hint: "Calm glanceable e-paper or warm ambient glow" },
       { id: "detent", label: "Detent", short: "Detent", hint: "Crisp 24-step rotary dial twist & click" },
       { id: "clack", label: "Clack", short: "Clack", hint: "Low-profile mechanical Choc switches" },
-      { id: "point", label: "Point", short: "Point", hint: "Aim, scan, compass, or tap NFC" },
+      { id: "point", label: "Point / Tap", short: "Point", hint: "Aim, scan, compass, or tap wooden NFC tokens" },
     ],
   },
   depth: {
@@ -61,9 +64,9 @@ export const VIBE_DIAL_META: {
     prompt: "Decide how connected it should be",
     options: [
       { id: "hermit", label: "Hermit", short: "Hermit", hint: "100% offline — zero accounts, zero Wi-Fi" },
-      { id: "glancer", label: "Glancer", short: "Glancer", hint: "Wakes briefly on Wi-Fi, sleeps for days" },
+      { id: "glancer", label: "Glancer", short: "Glancer", hint: "Wakes briefly on Wi-Fi, sleeps for weeks" },
       { id: "companion", label: "Companion", short: "BLE", hint: "Pairs over BLE with your phone or laptop" },
-      { id: "swarm", label: "Swarm", short: "Swarm", hint: "Direct ESP-NOW radio between sibling units" },
+      { id: "swarm", label: "Swarm", short: "Swarm", hint: "Direct ESP-NOW or off-grid LoRa between units" },
     ],
   },
 };
@@ -76,7 +79,7 @@ export const SPARK_VIBE_META: Record<
     level: 1,
     label: "Braun Calm",
     subtitle: "Quiet restraint",
-    summary: "Monochrome matte restraint, soft radii, and zero visual noise.",
+    summary: "Monochrome matte restraint, oiled walnut or ceramic, and zero visual noise.",
   },
   2: {
     level: 2,
@@ -94,18 +97,18 @@ export const SPARK_VIBE_META: Record<
     level: 4,
     label: "Lab Translucent",
     subtitle: "Show the guts",
-    summary: "Frosted polycarbonate shell celebrating the PCB, battery, and brass inserts inside.",
+    summary: "Frosted polycarbonate shell celebrating the PCB, battery, and diffused glow inside.",
   },
   5: {
     level: 5,
     label: "Relic Playful",
     subtitle: "Bold & curious",
-    summary: "Expressive translucent silhouette, vivid display color, and tactile playfulness.",
+    summary: "Expressive translucent silhouette, vivid display or glow, and tactile playfulness.",
   },
 };
 
 export const DEFAULT_VIBE_DIALS: VibeDialState = {
-  place: "pocket",
+  place: "desk",
   feel: "detent",
   depth: "tin",
   radio: "hermit",
@@ -158,6 +161,84 @@ function slugify(name: string): string {
   );
 }
 
+function inferCapabilityIdsFromDesign(design: DeviceDesign): string[] {
+  const caps = new Set<string>(design.productBrief?.capabilityIds ?? []);
+  if (design.features?.hasThermalPaperSlot) caps.add("thermal-printer");
+  if (design.features?.hasNfcLandingPad || design.modules.sensorIds.includes("ntag215-pack")) {
+    caps.add("nfc-tokens");
+  }
+  if (design.features?.hasAmbientLightMatrix || design.modules.sensorIds.includes("neopixel-jewel")) {
+    caps.add("ambient-glow");
+  }
+  if (design.features?.hasAntenna) caps.add("lora-offgrid");
+  if (design.display.enabled && design.display.tech === "eink") caps.add("epaper-ink");
+  if (design.controls.hasEncoder) caps.add("rotary-ring");
+  if (design.modules.audioId === "max98357a-speaker") caps.add("i2s-voice");
+  if (design.modules.audioId === "drv2605l-haptic") caps.add("haptic-clicks");
+  if (design.modules.sensorIds.includes("bme680")) caps.add("air-atmosphere");
+  if (design.modules.sensorIds.includes("vl53l0x")) caps.add("tof-laser");
+  if (design.modules.sensorIds.includes("lsm303agr")) caps.add("imu-compass");
+  if (design.modules.computeId === "feather-rp2040") caps.add("offline-hermit");
+  return Array.from(caps);
+}
+
+export function ensureProductBrief(
+  design: DeviceDesign,
+  overrides?: Partial<ProductBrief>
+): ProductBrief {
+  const existing = design.productBrief;
+  const capabilityIds = Array.from(
+    new Set(
+      overrides?.capabilityIds ??
+        (existing?.capabilityIds?.length
+          ? existing.capabilityIds
+          : inferCapabilityIdsFromDesign(design))
+    )
+  );
+
+  const antiFeatures =
+    overrides?.antiFeatures ??
+    existing?.antiFeatures ??
+    [
+      "Zero phone app",
+      ...(design.display.enabled ? [] : ["No screen — ambient only"]),
+      ...(design.kidSafe ? ["Kid-droppable (no loose magnets)"] : []),
+    ];
+
+  const howItWorks =
+    overrides?.howItWorks ??
+    existing?.howItWorks ??
+    [
+      design.features?.hasThermalPaperSlot
+        ? "Prints physical 58mm thermal tickets on demand with zero ink cartridges."
+        : design.features?.hasNfcLandingPad
+        ? "Reads passive NTAG215 wooden tokens right through the top landing pad."
+        : design.features?.hasAmbientLightMatrix && !design.display.enabled
+        ? "Expresses state silently through warm diffused RGBW light instead of a screen."
+        : design.display.tech === "eink" && design.display.enabled
+        ? "Holds printed-ink clarity on e-paper while drawing zero power between updates."
+        : "Combines tactile physical controls with instant-boot embedded firmware.",
+      design.features?.hasAntenna
+        ? "Exchanges off-grid 915MHz LoRa packets miles across open terrain without cell towers."
+        : "Runs self-contained on off-the-shelf breakouts with USB-C recharging.",
+    ];
+
+  return {
+    moment: overrides?.moment ?? existing?.moment ?? design.tagline,
+    ritual:
+      overrides?.ritual ??
+      existing?.ritual ??
+      `Pick up ${design.name}, interact directly with its physical controls, and keep your phone in your pocket.`,
+    antiFeatures,
+    capabilityIds,
+    howItWorks,
+    shoppingSlots:
+      overrides?.shoppingSlots && overrides.shoppingSlots.length > 0
+        ? overrides.shoppingSlots
+        : buildShoppingSlotsForDesign(design, capabilityIds),
+  };
+}
+
 export function applyKidSafeMode(design: DeviceDesign, enabled: boolean): DeviceDesign {
   const maxR = Math.floor(Math.min(design.dimensions.width, design.dimensions.depth) / 2);
   const nextLimits = design.honestLimits.filter(
@@ -168,7 +249,8 @@ export function applyKidSafeMode(design: DeviceDesign, enabled: boolean): Device
     return {
       ...design,
       kidSafe: false,
-      printFilament: design.printFilament === "PETG + TPU Bumper" ? "PLA Matte" : design.printFilament,
+      printFilament:
+        design.printFilament === "PETG + TPU Bumper" ? "PLA Matte" : design.printFilament,
       honestLimits: nextLimits,
     };
   }
@@ -176,6 +258,10 @@ export function applyKidSafeMode(design: DeviceDesign, enabled: boolean): Device
   return {
     ...design,
     kidSafe: true,
+    modules: {
+      ...design.modules,
+      useMagnets: false,
+    },
     dimensions: {
       ...design.dimensions,
       radius: Math.min(maxR, Math.max(design.dimensions.radius, 12)),
@@ -183,7 +269,7 @@ export function applyKidSafeMode(design: DeviceDesign, enabled: boolean): Device
     },
     printFilament: "PETG + TPU Bumper",
     honestLimits: [
-      "Kid-Safe shell: captive M2.5 battery door, >=12mm drop-safe corners, TPU perimeter bumper, and 50% LED ceiling.",
+      "Kid-Safe shell: captive M2.5 battery door, >=12mm drop-safe corners, no loose magnets, TPU perimeter bumper, and 50% LED ceiling.",
       ...nextLimits,
     ],
   };
@@ -194,7 +280,7 @@ export function applySparkVibeLevel(
   level: SparkVibeLevel
 ): DeviceDesign {
   const finishByLevel: Record<SparkVibeLevel, MaterialId> = {
-    1: design.form === "desk" ? "walnut" : "ceramic",
+    1: design.form === "desk" || design.form === "dial" ? "walnut" : "ceramic",
     2: design.form === "tile" ? "pla" : "aluminum",
     3: "ceramic",
     4: "polycarbonate",
@@ -251,12 +337,21 @@ function tuneDesignForDials(
     display: { ...base.display },
     controls: { ...base.controls, keyLabels: [...base.controls.keyLabels] },
     modules: { ...base.modules, sensorIds: [...base.modules.sensorIds] },
+    features: base.features ? { ...base.features } : undefined,
+    productBrief: base.productBrief
+      ? {
+          ...base.productBrief,
+          antiFeatures: [...base.productBrief.antiFeatures],
+          capabilityIds: [...base.productBrief.capabilityIds],
+          howItWorks: [...base.productBrief.howItWorks],
+          shoppingSlots: base.productBrief.shoppingSlots.map((s) => ({ ...s })),
+        }
+      : undefined,
     honestLimits: [...base.honestLimits],
   };
 
   const nudges: string[] = [];
 
-  // Map place -> form factor defaults
   const formByPlace: Record<LivingPlace, FormFactorId> = {
     pocket: "field",
     desk: "desk",
@@ -266,20 +361,21 @@ function tuneDesignForDials(
   design.form = formByPlace[dials.place];
 
   if (design.form === "tile") {
-    design.dimensions = { width: 112, depth: 112, height: 17, radius: 12, wall: 2.2 };
+    design.dimensions = { width: 104, depth: 104, height: 20, radius: 14, wall: 2.2 };
     design.modules.useMagnets = true;
   } else if (design.form === "desk") {
-    design.dimensions = { width: 128, depth: 62, height: 40, radius: 7, wall: 2.8 };
+    design.dimensions = design.features?.hasThermalPaperSlot
+      ? { width: 96, depth: 82, height: 52, radius: 8, wall: 2.8 }
+      : { width: 128, depth: 62, height: 40, radius: 7, wall: 2.8 };
     design.modules.useMagnets = false;
   } else if (design.form === "dial") {
-    design.dimensions = { width: 86, depth: 86, height: 35, radius: 43, wall: 2.6 };
+    design.dimensions = { width: 92, depth: 92, height: 34, radius: 46, wall: 2.6 };
     design.modules.useMagnets = false;
   } else {
-    design.dimensions = { width: 118, depth: 72, height: 24, radius: 10, wall: 2.4 };
+    design.dimensions = { width: 114, depth: 66, height: 24, radius: 9, wall: 2.4 };
     design.modules.useMagnets = false;
   }
 
-  // Map build depth
   if (dials.depth === "board") {
     design.buildMode = "custom-pcb";
     design.dimensions.height = Math.max(15, design.dimensions.height - 6);
@@ -294,6 +390,7 @@ function tuneDesignForDials(
       design.modules.encoderId = null;
       design.modules.keysId = null;
       design.modules.audioId = null;
+      design.display.enabled = true;
       design.display.tech = "ips";
       design.display.resolution = [240, 240];
       design.controls = {
@@ -308,7 +405,9 @@ function tuneDesignForDials(
         design.form = "dial";
       }
       if (dials.feel === "clack") {
-        nudges.push("Snap (0-solder) mode swaps hand-soldered Choc keys for M5Stack Dial's touch + detent ring.");
+        nudges.push(
+          "Snap (0-solder) mode swaps hand-soldered Choc keys for M5Stack Dial's touch + detent ring."
+        );
       }
     } else {
       design.modules.computeId = "feather-esp32s3-tft";
@@ -316,6 +415,7 @@ function tuneDesignForDials(
       design.modules.keysId = null;
       design.modules.encoderId = null;
       design.modules.audioId = null;
+      design.display.enabled = true;
       design.display.tech = "ips";
       design.display.resolution = [240, 135];
       design.controls = {
@@ -326,14 +426,17 @@ function tuneDesignForDials(
         accentKeyIndex: 2,
       };
       if (dials.feel === "clack") {
-        nudges.push("Snap (0-solder) uses Reverse TFT Feather's 3 onboard tactile buttons — flip Build Depth to Light Tin for Kailh Choc keys.");
+        nudges.push(
+          "Snap (0-solder) uses Reverse TFT Feather's 3 onboard tactile buttons — flip Build Depth to Light Tin for Kailh Choc keys."
+        );
       }
     }
   } else if (dials.feel === "clack") {
     design.modules.keysId = "kailh-choc-keys";
-    design.controls.keyCount = design.controls.keyCount >= 3 ? design.controls.keyCount : 3;
+    design.controls.keyCount = design.controls.keyCount >= 1 ? design.controls.keyCount : 3;
     if (design.controls.keyLabels.length === 0) {
-      design.controls.keyLabels = ["PREV", "NEXT", "GO"];
+      design.controls.keyLabels =
+        design.controls.keyCount === 1 ? ["PRINT"] : ["PREV", "NEXT", "GO"];
     }
   } else if (dials.feel === "detent") {
     design.controls.hasEncoder = true;
@@ -344,26 +447,32 @@ function tuneDesignForDials(
   } else if (dials.feel === "still") {
     design.controls.hasEncoder = false;
     design.controls.keyCount = 1;
-    design.controls.keyLabels = ["WAKE"];
+    design.controls.keyLabels = design.features?.hasAmbientLightMatrix ? ["PULSE"] : ["WAKE"];
     design.modules.encoderId = null;
     design.modules.keysId = null;
-    if (design.form === "tile") {
-      design.modules.computeId = "xiao-esp32s3";
-      design.modules.displayId = "eink-42-waveshare";
-      design.display.tech = "eink";
-      design.display.resolution = [400, 300];
-    } else if (design.modules.computeId !== "m5stack-dial") {
-      design.modules.displayId = "eink-29-wing";
-      design.display.tech = "eink";
-      design.display.resolution = [296, 128];
+    if (!design.features?.hasAmbientLightMatrix && !design.features?.hasThermalPaperSlot) {
+      design.display.enabled = true;
+      if (design.form === "tile") {
+        design.modules.computeId = "xiao-esp32s3";
+        design.modules.displayId = "eink-42-waveshare";
+        design.display.tech = "eink";
+        design.display.resolution = [400, 300];
+      } else if (design.modules.computeId !== "m5stack-dial") {
+        design.modules.displayId = "eink-29-wing";
+        design.display.tech = "eink";
+        design.display.resolution = [296, 128];
+      }
     }
   } else if (dials.feel === "point") {
-    if (!design.modules.sensorIds.includes("vl53l0x") && !design.modules.sensorIds.includes("lsm303agr")) {
+    if (
+      !design.modules.sensorIds.includes("vl53l0x") &&
+      !design.modules.sensorIds.includes("lsm303agr") &&
+      !design.modules.sensorIds.includes("ntag215-pack")
+    ) {
       design.modules.sensorIds.push(dials.place === "trail" ? "lsm303agr" : "vl53l0x");
     }
   }
 
-  // Radio constraints & honest nudges
   if (dials.radio === "hermit") {
     if (design.form === "tile" && design.modules.displayId === "eink-42-waveshare") {
       if (!design.modules.sensorIds.includes("bme680")) {
@@ -373,22 +482,25 @@ function tuneDesignForDials(
         "Hermit (offline) mode replaces Wi-Fi forecasts with a local BME680 barometric weather trend — flip Radio to Glancer for live transit/weather."
       );
     }
-    if (dials.depth === "wire" && design.form === "field" && design.modules.audioId === "max98357a-speaker") {
+    if (
+      dials.depth === "wire" &&
+      design.form === "field" &&
+      design.modules.audioId === "max98357a-speaker"
+    ) {
       design.modules.computeId = "feather-rp2040";
     }
   } else if (dials.radio === "swarm") {
     if (design.modules.computeId === "feather-rp2040") {
       design.modules.computeId = "feather-esp32s3";
-      nudges.push("Swarm peer-to-peer radio needs ESP-NOW — upgraded MCU from RP2040 to ESP32-S3.");
+      nudges.push("Swarm peer-to-peer radio needs ESP-NOW/LoRa — upgraded MCU from RP2040 to ESP32-S3.");
     }
   } else if (dials.radio === "glancer" || dials.radio === "companion") {
     if (design.modules.computeId === "feather-rp2040") {
       design.modules.computeId = "feather-esp32s3";
-      nudges.push("Wi-Fi / BLE companion sync switched compute from RP2040 to ESP32-S3.");
+      nudges.push("Wi-Fi / BLE sync switched compute from RP2040 to ESP32-S3.");
     }
   }
 
-  // Prevent magnet + compass clash automatically with an honest nudge
   if (design.modules.useMagnets && design.modules.sensorIds.includes("lsm303agr")) {
     design.modules.useMagnets = false;
     nudges.push("Disabled rear N52 magnets so they never skew the LSM303AGR compass heading.");
@@ -398,6 +510,7 @@ function tuneDesignForDials(
     design = applyKidSafeMode(design, true);
   }
 
+  design.productBrief = ensureProductBrief(design);
   design.firmwareSnippet = generateFirmwareForDesign(design);
   return { design, nudge: nudges.length > 0 ? nudges[0] : undefined };
 }
@@ -414,181 +527,219 @@ interface ConceptSeed {
   extraSensors?: string[];
   preferredAudio?: string | null;
   keyLabels?: string[];
+  displayEnabled?: boolean;
+  features?: DistinctiveHardwareFeatures;
+  capabilityIds?: string[];
 }
 
+// Preset indices: 0=Touchstone, 1=Chit, 2=Beacon, 3=Hearth, 4=Plinth, 5=Loom
 const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
   pocket: [
     {
-      title: "Side Quest",
-      categoryLabel: "POCKET COMPANION",
-      pitch: "Twist to roll a local walk prompt, click a mechanical key to log streaks with zero phone distraction.",
-      headline: "SIDE QUEST",
-      subline: "PINE LOOP · 2/5",
-      finish: "ceramic",
-      badge: "Tactile Ritual",
-      basePresetIndex: 0,
-      keyLabels: ["START", "SKIP", "DONE"],
-    },
-    {
-      title: "Pocket Dice",
-      categoryLabel: "TABLETOP ORACLE",
-      pitch: "Knurled polyhedral roller and initiative tracker with silent haptic thumps and crisp OLED crit flares.",
-      headline: "D20 → 19!",
-      subline: "ADVANTAGE · +4",
-      finish: "polycarbonate",
-      badge: "Tabletop Toy",
-      basePresetIndex: 0,
-      preferredAudio: "drv2605l-haptic",
-      keyLabels: ["D6", "D20", "ROLL"],
-    },
-    {
-      title: "Chordling Mini",
-      categoryLabel: "POCKET SYNTH TOY",
-      pitch: "Four Choc keys strum lush lo-fi seventh chords while the detent dial sweeps tempo and chord voicings.",
-      headline: "DM9 · 92 BPM",
-      subline: "WARM RHODES",
+      title: "Beacon",
+      categoryLabel: "OFF-GRID LORA PAGER",
+      pitch: "Anodized 2-mile 915MHz LoRa communicator with stubby antenna, compass bearing, and glove-friendly preset keys.",
+      headline: "LORA 915 MHZ",
+      subline: "CAMP · 1.4 KM NE",
       finish: "aluminum",
+      badge: "Off-Grid Radio",
+      basePresetIndex: 2,
+      features: { hasAntenna: true },
+      capabilityIds: ["lora-offgrid", "imu-compass", "haptic-clicks"],
+      keyLabels: ["PING", "MSG", "SEND"],
+    },
+    {
+      title: "Loom",
+      categoryLabel: "EXPOSED-PCB SYNTH DECK",
+      pitch: "Smoked polycarbonate pocket chord & drum machine with 4 Kailh Choc keys and instant-boot RP2040 I2S audio.",
+      headline: "F MAJ7 · 96 BPM",
+      subline: "LO-FI TAPE KIT",
+      finish: "polycarbonate",
       badge: "Audio Toy",
-      basePresetIndex: 3,
+      basePresetIndex: 5,
       preferredAudio: "max98357a-speaker",
+      capabilityIds: ["i2s-voice", "rotary-ring", "offline-hermit"],
       keyLabels: ["I", "IV", "V", "vi"],
     },
     {
-      title: "Air Scout",
-      categoryLabel: "POCKET ENV METER",
-      pitch: "Sniffs CO2-proxy VOCs, temperature, and laser distance in classrooms, workshops, or cafés.",
-      headline: "AIR 94% PURE",
-      subline: "21.8°C · 46% RH",
+      title: "Hush Pebble",
+      categoryLabel: "SCREENLESS HAPTIC PACER",
+      pitch: "Zero-screen palm stone that guides 4-7-8 breathing through silent LRA heartbeat pulses and warm amber shimmer.",
+      headline: "BREATHE 6 BPM",
+      subline: "EYES CLOSED",
+      finish: "ceramic",
+      badge: "Screenless Ritual",
+      basePresetIndex: 3,
+      displayEnabled: false,
+      preferredAudio: "drv2605l-haptic",
+      features: { hasAmbientLightMatrix: true, ambientGlowHex: "#F59E0B" },
+      capabilityIds: ["haptic-clicks", "ambient-glow", "offline-hermit"],
+      keyLabels: ["PULSE"],
+    },
+    {
+      title: "Laser Scout",
+      categoryLabel: "POCKET TOF TRICORDER",
+      pitch: "Eye-safe 940nm infrared laser ruler + VOC air sniffer for curious kids, woodshops, and field notes.",
+      headline: "DIST 412 MM",
+      subline: "AIR 96% PURE",
       finish: "polycarbonate",
       badge: "Field Sensor",
-      basePresetIndex: 6,
-      extraSensors: ["bme680", "vl53l0x"],
-      keyLabels: ["SCAN", "LOG", "LAMP"],
+      basePresetIndex: 5,
+      extraSensors: ["vl53l0x", "bme680", "neopixel-jewel"],
+      capabilityIds: ["tof-laser", "air-atmosphere", "ambient-glow"],
+      keyLabels: ["LASER", "AIR", "LAMP"],
     },
   ],
   desk: [
     {
+      title: "Chit",
+      categoryLabel: "ONE-BUTTON PAPER PRINTER",
+      pitch: "Matte ceramic wedge with a 58mm thermal tear-bar and ONE giant vermilion key that prints daily paper missions.",
+      headline: "PRINT CHIT",
+      subline: "58MM THERMAL ROLL",
+      finish: "ceramic",
+      badge: "Paper Output",
+      basePresetIndex: 1,
+      displayEnabled: false,
+      features: { hasThermalPaperSlot: true },
+      capabilityIds: ["thermal-printer", "wifi-glance", "haptic-clicks"],
+      keyLabels: ["PRINT"],
+    },
+    {
+      title: "Touchstone",
+      categoryLabel: "NFC AUDIO & STORY DOCK",
+      pitch: "Screen-free oiled-walnut dock — set a carved wooden token onto the brass ring to launch albums, stories, or ambient rain.",
+      headline: "TOUCHSTONE",
+      subline: "DROP TOKEN TO PLAY",
+      finish: "walnut",
+      badge: "NFC Ritual",
+      basePresetIndex: 0,
+      displayEnabled: false,
+      features: { hasNfcLandingPad: true, hasAmbientLightMatrix: true, ambientGlowHex: "#F5A65B" },
+      capabilityIds: ["nfc-tokens", "i2s-voice", "ambient-glow", "rotary-ring"],
+    },
+    {
       title: "Plinth",
-      categoryLabel: "DESK FOCUS MONOLITH",
-      pitch: "Glare-free e-paper deep-work wedge with a heavy knurled dial that whispers haptic clicks instead of buzzing.",
+      categoryLabel: "WALNUT E-PAPER MONOLITH",
+      pitch: "Glare-free e-paper deep-work wedge with a heavy brass detent dial and silent haptic clicks that lasts months.",
       headline: "45:00 DEEP",
-      subline: "SILENT SPRINT",
+      subline: "NO DISTRACTIONS",
       finish: "walnut",
       badge: "Calm Tech",
-      basePresetIndex: 2,
+      basePresetIndex: 4,
       preferredAudio: "drv2605l-haptic",
+      capabilityIds: ["epaper-ink", "rotary-ring", "haptic-clicks"],
     },
     {
-      title: "Tempo Chess",
-      categoryLabel: "TACTILE GAME CLOCK",
-      pitch: "Weighted walnut-and-brass Fischer increment clock with crisp mechanical tap keys and zero phone apps.",
-      headline: "05:00 | 05:00",
-      subline: "+3S FISCHER",
-      finish: "walnut",
-      badge: "Two-Player",
-      basePresetIndex: 2,
-      keyLabels: ["WHITE", "PAUSE", "BLACK"],
-    },
-    {
-      title: "Bloom Barista",
-      categoryLabel: "COUNTERTOP RITUAL",
-      pitch: "Stage-by-stage pour-over coffee & tea timer with 5-second encoder clicks and soft pulse-pour chimes.",
-      headline: "00:45 BLOOM",
-      subline: "POUR TO 60G",
+      title: "Sip Sentinel",
+      categoryLabel: "THERMAL TEA GUARDIAN",
+      pitch: "Infrared MLX90640 heat camera aimed at your mug — glows amber until coffee cools to the exact 62°C sweet spot.",
+      headline: "MUG 63°C READY",
+      subline: "PERFECT SIP ZONE",
       finish: "aluminum",
-      badge: "Kitchen Dial",
-      basePresetIndex: 5,
+      badge: "Heat Vision",
+      basePresetIndex: 4,
+      displayEnabled: false,
+      features: { hasAmbientLightMatrix: true, ambientGlowHex: "#FB923C" },
       preferredAudio: "piezo-buzzer",
-    },
-    {
-      title: "Macro Deck",
-      categoryLabel: "BLE STUDIO CONTROLLER",
-      pitch: "Four hot-swap Choc keys and a precision scrub wheel for timeline editing, mute toggles, or synth macros.",
-      headline: "TIMELINE 1×",
-      subline: "MIC LIVE · REC",
-      finish: "aluminum",
-      badge: "Creator Tool",
-      basePresetIndex: 3,
-      keyLabels: ["MUTE", "MARK", "CUT", "PLAY"],
+      capabilityIds: ["thermal-ir", "ambient-glow", "offline-hermit"],
     },
   ],
   wall: [
     {
-      title: "Daybreak",
-      categoryLabel: "MAGNETIC WALL TILE",
-      pitch: "Ultra-thin magnetic fridge e-paper showing morning rain radar and next bus departure for months per charge.",
-      headline: "62°F CLEAR",
-      subline: "BUS 44 IN 6M",
-      finish: "pla",
-      badge: "Fridge Tile",
-      basePresetIndex: 4,
+      title: "Hearth",
+      categoryLabel: "SCREENLESS RADAR TOTEM",
+      pitch: "Frosted translucent presence stone with 24GHz mmWave radar & VOC air sense — wakes as you walk in with warm light.",
+      headline: "PRESENCE WARM",
+      subline: "CO2 CLEAR · 6 BPM",
+      finish: "polycarbonate",
+      badge: "mmWave Ambient",
+      basePresetIndex: 3,
+      displayEnabled: false,
+      features: { hasAmbientLightMatrix: true, ambientGlowHex: "#FA8231" },
+      capabilityIds: ["mmwave-radar", "ambient-glow", "air-atmosphere"],
+      keyLabels: ["PULSE"],
     },
     {
       title: "Barometer Slate",
-      categoryLabel: "OFFLINE WEATHER TILE",
-      pitch: "Zero-Wi-Fi magnetic weather glass that plots local 24-hour barometric storm trends using a BME680.",
+      categoryLabel: "OFFLINE STORM GLASS",
+      pitch: "Zero-Wi-Fi magnetic e-paper tile plotting local 24-hour barometric storm trends using a BME680 sensor.",
       headline: "1014 HPA ↘",
-      subline: "RAIN LIKELY",
+      subline: "STORM APPROACHING",
       finish: "ceramic",
       badge: "Storm Glass",
       basePresetIndex: 4,
       extraSensors: ["bme680"],
+      capabilityIds: ["epaper-ink", "air-atmosphere", "offline-hermit"],
+      keyLabels: ["SYNC"],
     },
     {
-      title: "Chore Stamp",
-      categoryLabel: "FAMILY HABIT TILE",
-      pitch: "Snap onto the pantry door — press to stamp watered plants, fed pets, or weekly chores with crisp e-ink.",
-      headline: "PLANTS WATERED",
-      subline: "2 DAYS AGO",
-      finish: "pla",
-      badge: "Home Ritual",
-      basePresetIndex: 4,
+      title: "Sibling Lantern",
+      categoryLabel: "PAIRED ROOM-TO-ROOM GLOW",
+      pitch: "Two frosted ESP-NOW light tiles that sync instantly across rooms — tap yours to send a warm sunset pulse downstairs.",
+      headline: "SIBLING LINKED",
+      subline: "DINNER READY",
+      finish: "polycarbonate",
+      badge: "ESP-NOW Pair",
+      basePresetIndex: 3,
+      displayEnabled: false,
+      features: { hasAmbientLightMatrix: true, ambientGlowHex: "#F472B6" },
+      capabilityIds: ["esp-now", "ambient-glow", "haptic-clicks"],
+      keyLabels: ["SEND"],
     },
     {
       title: "Sun & Tide",
-      categoryLabel: "COASTAL E-INK TILE",
+      categoryLabel: "COASTAL E-INK ALMANAC",
       pitch: "Minimalist astronomical tide curve, moon phase, and golden-hour countdown framed in matte ceramic.",
       headline: "HIGH 17:42",
       subline: "WAXING GIBBOUS",
       finish: "ceramic",
       badge: "Almanac",
       basePresetIndex: 4,
+      capabilityIds: ["epaper-ink", "wifi-glance"],
+      keyLabels: ["SYNC"],
     },
   ],
   trail: [
     {
-      title: "Lodestone",
-      categoryLabel: "WAYFINDER RELIC",
-      pitch: "Frosted round compass puck that unlocks hidden park waypoints whenever you tap an NTAG215 sticker.",
+      title: "Beacon",
+      categoryLabel: "OFF-GRID LORA PAGER",
+      pitch: "2-mile off-grid 915MHz LoRa transceiver with stubby antenna, compass heading, and ski-glove preset keys.",
+      headline: "LORA 915 MHZ",
+      subline: "LIFT 4 · 1.2 KM N",
+      finish: "aluminum",
+      badge: "LoRa Radio",
+      basePresetIndex: 2,
+      extraSensors: ["lsm303agr"],
+      features: { hasAntenna: true },
+      capabilityIds: ["lora-offgrid", "imu-compass", "haptic-clicks"],
+      keyLabels: ["PING", "MSG", "SEND"],
+    },
+    {
+      title: "Wayfinder Puck",
+      categoryLabel: "NFC COMPASS RELIC",
+      pitch: "Frosted round compass relic that unlocks hidden park bearings whenever kids tap an NTAG215 trail sticker.",
       headline: "NORTH 014°",
       subline: "CEDAR CACHE",
       finish: "polycarbonate",
-      badge: "NFC Quest",
-      basePresetIndex: 1,
-      extraSensors: ["lsm303agr", "ntag215-pack"],
-    },
-    {
-      title: "Whyfinder",
-      categoryLabel: "FIELD SCIENCE TRICORDER",
-      pitch: "Curious-kid outdoor scanner combining a 940nm laser tape measure, altitude barometer, and specimen lamp.",
-      headline: "DIST 412 MM",
-      subline: "ALT 218M · CLEAR",
-      finish: "polycarbonate",
-      badge: "STEM Explorer",
-      basePresetIndex: 6,
-      extraSensors: ["bme680", "vl53l0x", "neopixel-jewel"],
-    },
-    {
-      title: "Trail Tally",
-      categoryLabel: "HIKING BIRD LOG",
-      pitch: "One-handed clicker for birders and botanists — twist to select species, click to time-stamp sightings.",
-      headline: "RED-TAIL HAWK",
-      subline: "COUNT: 04 TODAY",
-      finish: "ceramic",
-      badge: "Field Log",
+      badge: "NFC Wayfinder",
       basePresetIndex: 0,
-      extraSensors: ["bme680"],
-      keyLabels: ["PREV", "NEXT", "LOG"],
+      extraSensors: ["lsm303agr", "ntag215-pack"],
+      features: { hasNfcLandingPad: true },
+      capabilityIds: ["nfc-tokens", "imu-compass", "haptic-clicks"],
+    },
+    {
+      title: "Ridge Glass",
+      categoryLabel: "ALTIMETER & STORM METER",
+      pitch: "Anodized pocket barometer + laser distance scout tracking summit climb and sudden weather fronts offline.",
+      headline: "ALT 1,420 M",
+      subline: "PRESSURE STEADY",
+      finish: "aluminum",
+      badge: "Alpine Sensor",
+      basePresetIndex: 2,
+      extraSensors: ["bme680", "vl53l0x"],
+      capabilityIds: ["air-atmosphere", "tof-laser", "offline-hermit"],
+      keyLabels: ["ALT", "LASER", "LOG"],
     },
     {
       title: "Night Compass",
@@ -598,9 +749,11 @@ const CONCEPT_DECK: Record<LivingPlace, ConceptSeed[]> = {
       subline: "ORION RISING",
       finish: "aluminum",
       badge: "Astro Tool",
-      basePresetIndex: 1,
+      basePresetIndex: 0,
       extraSensors: ["lsm303agr", "neopixel-jewel"],
       preferredAudio: "drv2605l-haptic",
+      features: { hasAmbientLightMatrix: true, ambientGlowHex: "#EF4444" },
+      capabilityIds: ["imu-compass", "ambient-glow", "haptic-clicks"],
     },
   ],
 };
@@ -629,12 +782,18 @@ export function dealSparkConcepts(
       silkscreenTop: `${code} // ${item.title.toUpperCase()}`,
       display: {
         ...presetBase.display,
+        enabled: item.displayEnabled ?? presetBase.display.enabled,
         headline: item.headline,
         subline: item.subline,
       },
       controls: {
         ...presetBase.controls,
         keyLabels: item.keyLabels ?? presetBase.controls.keyLabels,
+        keyCount: (item.keyLabels
+          ? ([0, 1, 3, 4].includes(item.keyLabels.length)
+              ? item.keyLabels.length
+              : 3)
+          : presetBase.controls.keyCount) as 0 | 1 | 3 | 4,
       },
       modules: {
         ...presetBase.modules,
@@ -644,6 +803,14 @@ export function dealSparkConcepts(
         audioId:
           item.preferredAudio !== undefined ? item.preferredAudio : presetBase.modules.audioId,
       },
+      features: item.features ?? presetBase.features,
+      productBrief: presetBase.productBrief
+        ? {
+            ...presetBase.productBrief,
+            moment: item.pitch,
+            capabilityIds: item.capabilityIds ?? presetBase.productBrief.capabilityIds,
+          }
+        : undefined,
       synthesizedBy: "local",
     };
 
@@ -714,14 +881,35 @@ export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): Devi
   const height = Math.max(parentA.dimensions.height, 24);
   const maxR = Math.floor(Math.min(width, depth) / 2);
 
+  const mergedFeatures: DistinctiveHardwareFeatures = {
+    hasAntenna: Boolean(parentA.features?.hasAntenna || parentB.features?.hasAntenna),
+    hasThermalPaperSlot: Boolean(
+      parentA.features?.hasThermalPaperSlot || parentB.features?.hasThermalPaperSlot
+    ),
+    hasNfcLandingPad: Boolean(
+      parentA.features?.hasNfcLandingPad || parentB.features?.hasNfcLandingPad
+    ),
+    hasAmbientLightMatrix: Boolean(
+      parentA.features?.hasAmbientLightMatrix || parentB.features?.hasAmbientLightMatrix
+    ),
+    ambientGlowHex: parentA.features?.ambientGlowHex ?? parentB.features?.ambientGlowHex,
+  };
+
+  const mergedCaps = Array.from(
+    new Set([
+      ...(parentA.productBrief?.capabilityIds ?? []),
+      ...(parentB.productBrief?.capabilityIds ?? []),
+    ])
+  ).slice(0, 4);
+
   const hybrid: DeviceDesign = {
     ...parentA,
     id: slugify(hybridName),
     code,
     name: hybridName,
     categoryLabel: `${parentA.categoryLabel.split(" ")[0]} × ${parentB.categoryLabel.split(" ").slice(-1)[0]}`,
-    tagline: `Hybrid silhouette of ${parentA.name} crossed with the tactile controls & sensors of ${parentB.name}.`,
-    prompt: `Crossbreed ${parentA.name} (${parentA.form}, ${parentA.finish}) with ${parentB.name} (${parentB.display.tech}, ${parentB.controls.keyCount} keys).`,
+    tagline: `Hybrid silhouette of ${parentA.name} crossed with the tactile controls & superpowers of ${parentB.name}.`,
+    prompt: `Crossbreed ${parentA.name} (${parentA.form}, ${parentA.finish}) with ${parentB.name} (${parentB.controls.keyCount} keys).`,
     form: parentA.form,
     finish: parentB.finish,
     dimensions: {
@@ -731,9 +919,13 @@ export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): Devi
       radius: Math.min(maxR, Math.round((parentA.dimensions.radius + parentB.dimensions.radius) / 2)),
       wall: Math.max(parentA.dimensions.wall, parentB.dimensions.wall),
     },
-    sparkVibe: Math.min(5, Math.max(1, Math.round((parentA.sparkVibe + parentB.sparkVibe) / 2))) as SparkVibeLevel,
+    sparkVibe: Math.min(
+      5,
+      Math.max(1, Math.round((parentA.sparkVibe + parentB.sparkVibe) / 2))
+    ) as SparkVibeLevel,
     display: {
       ...(useParentBDisplay ? parentB.display : parentA.display),
+      enabled: parentA.display.enabled || parentB.display.enabled,
       headline: hybridName.toUpperCase(),
       subline: `${parentA.code} × ${parentB.code}`,
     },
@@ -758,6 +950,7 @@ export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): Devi
       batteryId: parentA.modules.batteryId ?? parentB.modules.batteryId ?? "lipo-1200",
       useMagnets,
     },
+    features: mergedFeatures,
     silkscreenTop: `${code} // ${hybridName.toUpperCase()}`,
     honestLimits: [
       `Hybrid bred from ${parentA.name} and ${parentB.name}; verify internal wiring clearance before slicing.`,
@@ -767,6 +960,10 @@ export function breedDesigns(parentA: DeviceDesign, parentB: DeviceDesign): Devi
     synthesizedBy: "local",
   };
 
+  hybrid.productBrief = ensureProductBrief(hybrid, {
+    moment: `Fuses the physical ritual of ${parentA.name} with the capabilities of ${parentB.name}.`,
+    capabilityIds: mergedCaps,
+  });
   hybrid.firmwareSnippet = generateFirmwareForDesign(hybrid);
   return hybrid.kidSafe ? applyKidSafeMode(hybrid, true) : hybrid;
 }
@@ -779,23 +976,28 @@ export function synthesizeLocalDesign(
   const cleanPrompt = prompt.trim();
   const q = cleanPrompt.toLowerCase();
 
-  // Detect domain archetype
+  // Detect rich, non-generic hardware archetypes
+  const isPrinter = /\b(print|printer|receipt|ticket|chit|paper\s+roll|fortune|thermal\s+print)\b/.test(q);
+  const isRadarAmbient = /\b(mmwave|radar|presence|breathing|screenless|no\s+screen|ambient\s+light|glow\s+stone|totem|hearth|lamp)\b/.test(q);
+  const isNfcAudio = /\b(nfc|rfid|token|wooden\s+block|story\s+box|bedtime|audiobook|yoto|tonie|jukebox|vinyl)\b/.test(q);
+  const isLoraRadio = /\b(lora|off[\s-]?grid|915|868|meshtastic|walkie|pager|ski\s+slope|radio|antenna)\b/.test(q);
+  const isThermalIr = /\b(heat\s+vision|thermal\s+cam|mlx90640|infrared\s+cam|hot\s+mug|draft)\b/.test(q);
   const isCoffee = /\b(coffee|espresso|tea|brew|pour[\s-]?over|v60|kitchen|timer|bake|matcha)\b/.test(q);
-  const isMusic = /\b(music|synth|chord|midi|beat|drum|lo-?fi|sound|audio|sequencer|dj|metronome)\b/.test(q);
+  const isMusic = /\b(music|synth|chord|midi|beat|drum|lo-?fi|sound|audio|sequencer|dj|metronome|jam)\b/.test(q);
   const isWeatherWall = /\b(weather|fridge|wall|transit|bus|train|calendar|stock|ticker|dashboard|tide|kitchen\s+board|chore)\b/.test(q);
   const isScience = /\b(science|tricorder|laser|distance|air|co2|voc|plant|soil|hike|nature|bird|explore|altitude|sensor)\b/.test(q);
-  const isCompass = /\b(compass|wayfind|north|bearing|gps|nfc|sticker|treasure|geocache|relic|stars|astro)\b/.test(q);
+  const isCompass = /\b(compass|wayfind|north|bearing|gps|sticker|treasure|geocache|relic|stars|astro)\b/.test(q);
   const isFocus = /\b(focus|pomodoro|desk|deep\s*work|chess|study|zen|calm|monolith|meditat|breath|standup)\b/.test(q);
-  const isQuest = /\b(quest|kid|kids|adventure|walk|dice|dnd|rpg|habit|tally|counter|streak|game|pet)\b/.test(q);
+  const isTabletop = /\b(dice|dnd|rpg|habit|tally|counter|streak|game|pet|kid|kids|adventure|walk)\b/.test(q);
 
-  // Pick a strong starting baseline
-  let name = "Detent Custom";
-  let categoryLabel = "CUSTOM INSTRUMENT";
+  let name = "Detent Object";
+  let categoryLabel = "BESPOKE INSTRUMENT";
   let headline = "READY 01";
-  let subline = "TWIST TO BEGIN";
+  let subline = "PHYSICAL RITUAL";
   let theme: DeviceDesign["display"]["theme"] = "custom";
   let form: FormFactorId = base.form;
   let finish: MaterialId = base.finish;
+  let displayEnabled = true;
   let displayTech: DisplayTech = "oled";
   let computeId = "feather-esp32s3";
   let displayId: string | null = "oled-13";
@@ -806,10 +1008,128 @@ export function synthesizeLocalDesign(
   let audioId: string | null = "piezo-buzzer";
   let batteryId: string | null = "lipo-1200";
   const sensorIds = new Set<string>();
+  const capabilityIds = new Set<string>();
+  const features: DistinctiveHardwareFeatures = {};
   let useMagnets = false;
   let accentHex = "#FF5A1F";
 
-  if (isCoffee) {
+  if (isPrinter) {
+    name = /\bfortune|oracle\b/.test(q) ? "Oracle Chit" : /\bkitchen|grocery|recipe\b/.test(q) ? "Pantry Chit" : "Chit Press";
+    categoryLabel = "THERMAL TICKET PRINTER";
+    headline = "PRINT CHIT";
+    subline = "58MM ZERO-INK ROLL";
+    theme = "chit";
+    form = "desk";
+    finish = "ceramic";
+    displayEnabled = false;
+    displayId = null;
+    encoderId = null;
+    keysId = "kailh-choc-keys";
+    keyCount = 1;
+    keyLabels = ["PRINT"];
+    audioId = "piezo-buzzer";
+    batteryId = "lipo-2000";
+    features.hasThermalPaperSlot = true;
+    capabilityIds.add("thermal-printer");
+    capabilityIds.add("wifi-glance");
+    accentHex = "#FF5A1F";
+  } else if (isNfcAudio) {
+    name = /\bstory|bedtime|kid\b/.test(q) ? "Touchstone" : "Token Dock";
+    categoryLabel = "NFC AUDIO & STORY DOCK";
+    headline = "TOUCHSTONE";
+    subline = "DROP TOKEN TO PLAY";
+    theme = "touchstone";
+    form = "dial";
+    finish = "walnut";
+    displayEnabled = false;
+    displayId = null;
+    encoderId = "stemma-encoder";
+    keysId = null;
+    keyCount = 0;
+    keyLabels = [];
+    audioId = "max98357a-speaker";
+    batteryId = "lipo-1200";
+    sensorIds.add("ntag215-pack");
+    sensorIds.add("neopixel-jewel");
+    features.hasNfcLandingPad = true;
+    features.hasAmbientLightMatrix = true;
+    features.ambientGlowHex = "#F5A65B";
+    capabilityIds.add("nfc-tokens");
+    capabilityIds.add("i2s-voice");
+    capabilityIds.add("ambient-glow");
+    capabilityIds.add("rotary-ring");
+    accentHex = "#F5A65B";
+  } else if (isRadarAmbient) {
+    name = /\bbreath|sleep|meditat\b/.test(q) ? "Ember Pulse" : "Hearth Stone";
+    categoryLabel = "SCREENLESS RADAR TOTEM";
+    headline = "PRESENCE WARM";
+    subline = "AMBIENT LIGHT ONLY";
+    theme = "hearth";
+    form = "tile";
+    finish = "polycarbonate";
+    displayEnabled = false;
+    computeId = "xiao-esp32s3";
+    displayId = null;
+    encoderId = null;
+    keysId = null;
+    keyCount = 1;
+    keyLabels = ["PULSE"];
+    audioId = "drv2605l-haptic";
+    batteryId = "lipo-1200";
+    sensorIds.add("neopixel-jewel");
+    sensorIds.add("bme680");
+    useMagnets = true;
+    features.hasAmbientLightMatrix = true;
+    features.ambientGlowHex = "#FA8231";
+    capabilityIds.add("mmwave-radar");
+    capabilityIds.add("ambient-glow");
+    capabilityIds.add("air-atmosphere");
+    accentHex = "#FA8231";
+  } else if (isLoraRadio) {
+    name = /\bski|mountain|hike\b/.test(q) ? "Ridge Beacon" : "Beacon 915";
+    categoryLabel = "OFF-GRID LORA PAGER";
+    headline = "LORA 915 MHZ";
+    subline = "2-MILE OFF-GRID";
+    theme = "beacon";
+    form = "field";
+    finish = "aluminum";
+    displayEnabled = true;
+    displayTech = "oled";
+    computeId = "feather-esp32s3";
+    displayId = "oled-13";
+    encoderId = "stemma-encoder";
+    keysId = "kailh-choc-keys";
+    keyCount = 3;
+    keyLabels = ["PING", "MSG", "SEND"];
+    audioId = "drv2605l-haptic";
+    batteryId = "lipo-1200";
+    sensorIds.add("lsm303agr");
+    features.hasAntenna = true;
+    capabilityIds.add("lora-offgrid");
+    capabilityIds.add("imu-compass");
+    capabilityIds.add("haptic-clicks");
+    accentHex = "#38BDF8";
+  } else if (isThermalIr) {
+    name = "Pyro Scope";
+    categoryLabel = "IR HEAT VISION SCOPE";
+    headline = "MAX 68.4°C";
+    subline = "32×24 IR ARRAY";
+    theme = "whyfinder";
+    form = "field";
+    finish = "aluminum";
+    displayTech = "ips";
+    computeId = "feather-esp32s3-tft";
+    displayId = null;
+    encoderId = null;
+    keysId = null;
+    keyCount = 3;
+    keyLabels = ["SCAN", "HOLD", "PALETTE"];
+    audioId = "drv2605l-haptic";
+    batteryId = "lipo-1200";
+    capabilityIds.add("thermal-ir");
+    capabilityIds.add("haptic-clicks");
+    accentHex = "#F97316";
+  } else if (isCoffee) {
     name = /\btea|matcha\b/.test(q) ? "Steep Dial" : "Bloom Craft";
     categoryLabel = "RITUAL BREW TIMER";
     headline = "00:45 BLOOM";
@@ -825,15 +1145,17 @@ export function synthesizeLocalDesign(
     keyLabels = [];
     audioId = "piezo-buzzer";
     batteryId = "lipo-500";
+    capabilityIds.add("rotary-ring");
+    capabilityIds.add("offline-hermit");
     accentHex = "#D97706";
   } else if (isMusic) {
-    name = /\bdrum|beat\b/.test(q) ? "Pulse Box" : "Chord Pad";
-    categoryLabel = "POCKET SYNTH TOY";
+    name = /\bdrum|beat\b/.test(q) ? "Pulse Loom" : "Loom Synth";
+    categoryLabel = "EXPOSED-PCB SYNTH DECK";
     headline = "CMAJ7 · 98 BPM";
     subline = "TAPE LO-FI KIT";
-    theme = "chordling";
+    theme = "loom";
     form = "field";
-    finish = "aluminum";
+    finish = "polycarbonate";
     computeId = "feather-rp2040";
     displayId = "oled-091";
     encoderId = "bourns-pec11r";
@@ -842,14 +1164,17 @@ export function synthesizeLocalDesign(
     keyLabels = ["I", "IV", "V", "vi"];
     audioId = "max98357a-speaker";
     batteryId = "lipo-500";
+    capabilityIds.add("i2s-voice");
+    capabilityIds.add("rotary-ring");
+    capabilityIds.add("offline-hermit");
     accentHex = "#F97316";
   } else if (isWeatherWall) {
     name = /\btransit|bus|train\b/.test(q)
       ? "Lineboard"
       : /\bstock|ticker\b/.test(q)
-      ? "Ticker Tile"
-      : "Daybreak Slate";
-    categoryLabel = "MAGNETIC WALL TILE";
+      ? "Ticker Slate"
+      : "Almanac Tile";
+    categoryLabel = "MAGNETIC E-PAPER TILE";
     headline = /\btransit|bus|train\b/.test(q)
       ? "TRAIN IN 4 MIN"
       : /\bstock|ticker\b/.test(q)
@@ -869,9 +1194,11 @@ export function synthesizeLocalDesign(
     audioId = null;
     batteryId = "lipo-2000";
     useMagnets = true;
+    capabilityIds.add("epaper-ink");
+    capabilityIds.add("wifi-glance");
     accentHex = "#0F172A";
   } else if (isCompass) {
-    name = /\bstars|astro\b/.test(q) ? "Star Dial" : "Lodestone Mk II";
+    name = /\bstars|astro\b/.test(q) ? "Star Dial" : "Wayfinder Puck";
     categoryLabel = "WAYFINDER RELIC";
     headline = "NORTH 018°";
     subline = "WAYPOINT LOCKED";
@@ -889,10 +1216,13 @@ export function synthesizeLocalDesign(
     batteryId = "lipo-500";
     sensorIds.add("lsm303agr");
     sensorIds.add("ntag215-pack");
+    features.hasNfcLandingPad = true;
+    capabilityIds.add("imu-compass");
+    capabilityIds.add("nfc-tokens");
     accentHex = "#38BDF8";
   } else if (isScience) {
-    name = /\bair|co2|voc\b/.test(q) ? "Air Scout" : "Whyfinder Pro";
-    categoryLabel = "FIELD SCIENCE TRICORDER";
+    name = /\bair|co2|voc\b/.test(q) ? "Air Scout" : "Field Tricorder";
+    categoryLabel = "FIELD SCIENCE SCANNER";
     headline = "DIST 385 MM";
     subline = "21.6°C · AIR PURE";
     theme = "whyfinder";
@@ -910,10 +1240,13 @@ export function synthesizeLocalDesign(
     sensorIds.add("bme680");
     sensorIds.add("vl53l0x");
     sensorIds.add("neopixel-jewel");
+    capabilityIds.add("tof-laser");
+    capabilityIds.add("air-atmosphere");
+    capabilityIds.add("ambient-glow");
     accentHex = "#10B981";
   } else if (isFocus) {
     name = /\bchess\b/.test(q) ? "Tempo Wedge" : "Plinth Calm";
-    categoryLabel = "DESK FOCUS MONOLITH";
+    categoryLabel = "WALNUT E-PAPER MONOLITH";
     headline = /\bchess\b/.test(q) ? "05:00 | 05:00" : "45:00 DEEP";
     subline = /\bchess\b/.test(q) ? "+3S FISCHER" : "QUIET BLOCK";
     theme = "plinth";
@@ -928,81 +1261,110 @@ export function synthesizeLocalDesign(
     keyLabels = /\bchess\b/.test(q) ? ["WHITE", "PAUSE", "BLACK"] : [];
     audioId = "drv2605l-haptic";
     batteryId = "lipo-2000";
+    capabilityIds.add("epaper-ink");
+    capabilityIds.add("rotary-ring");
+    capabilityIds.add("haptic-clicks");
     accentHex = "#1F2937";
-  } else if (isQuest) {
+  } else if (isTabletop) {
     name = /\bdice|dnd|rpg\b/.test(q)
-      ? "Oracle Deck"
+      ? "Oracle Roller"
       : /\bhabit|tally|streak\b/.test(q)
-      ? "Streak Clicker"
-      : "Side Quest II";
-    categoryLabel = "POCKET COMPANION";
+      ? "Tally Stone"
+      : "Trail Compass";
+    categoryLabel = "TACTILE POCKET OBJECT";
     headline = /\bdice|dnd|rpg\b/.test(q)
       ? "D20 → 18"
       : /\bhabit|tally|streak\b/.test(q)
       ? "STREAK: 14D"
-      : "SIDE QUEST";
-    subline = /\bdice|dnd|rpg\b/.test(q)
-      ? "ROLL INITIATIVE"
-      : "TAP DONE TO STAMP";
-    theme = "sidequest";
+      : "READY 01";
+    subline = /\bdice|dnd|rpg\b/.test(q) ? "SHAKE OR TAP" : "TAP TO STAMP";
+    theme = "beacon";
     form = "field";
-    finish = "ceramic";
+    finish = "polycarbonate";
     displayTech = "oled";
     computeId = "feather-esp32s3";
     displayId = "oled-13";
     encoderId = "stemma-encoder";
     keysId = "kailh-choc-keys";
     keyCount = 3;
-    keyLabels = /\bdice|dnd|rpg\b/.test(q)
-      ? ["D6", "D20", "ROLL"]
-      : ["START", "SKIP", "DONE"];
-    audioId = "piezo-buzzer";
+    keyLabels = /\bdice|dnd|rpg\b/.test(q) ? ["D6", "D20", "ROLL"] : ["PREV", "NEXT", "STAMP"];
+    audioId = "drv2605l-haptic";
     batteryId = "lipo-1200";
+    capabilityIds.add("haptic-clicks");
+    capabilityIds.add("rotary-ring");
     accentHex = "#FF5A1F";
   } else if (cleanPrompt.length > 0) {
-    // Derive a clean short title from user prompt keywords
     const meaningfulWords = cleanPrompt
       .replace(/[^a-zA-Z0-9\s]/g, " ")
       .split(/\s+/)
       .filter(
         (w) =>
           w.length > 2 &&
-          !["the", "and", "for", "with", "that", "this", "from", "make", "build", "gadget", "device", "small", "little", "want", "idea"].includes(
-            w.toLowerCase()
-          )
+          ![
+            "the",
+            "and",
+            "for",
+            "with",
+            "that",
+            "this",
+            "from",
+            "make",
+            "build",
+            "gadget",
+            "device",
+            "small",
+            "little",
+            "want",
+            "idea",
+          ].includes(w.toLowerCase())
       );
-    const titleWords = meaningfulWords.slice(0, 2).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    const titleWords = meaningfulWords
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
     name = titleWords.length > 0 ? titleWords.join(" ") : "Detent Unit";
     headline = name.toUpperCase().slice(0, 16);
-    subline = (meaningfulWords.slice(2, 5).join(" ") || "CUSTOM BUILD").toUpperCase().slice(0, 20);
+    subline = (meaningfulWords.slice(2, 5).join(" ") || "CUSTOM BUILD")
+      .toUpperCase()
+      .slice(0, 20);
   }
 
   // Explicit material overrides
   if (/\b(walnut|wood|oak|timber)\b/.test(q)) finish = "walnut";
   else if (/\b(aluminum|aluminium|metal|machined|anodized|steel|brass)\b/.test(q)) finish = "aluminum";
-  else if (/\b(translucent|transparent|clear|frosted|polycarbonate|gameboy)\b/.test(q)) finish = "polycarbonate";
+  else if (/\b(translucent|transparent|clear|frosted|polycarbonate|exposed\s+pcb)\b/.test(q)) finish = "polycarbonate";
   else if (/\b(ceramic|porcelain|cream|ivory)\b/.test(q)) finish = "ceramic";
   else if (/\b(matte\s+pla|3d\s+printed|plastic)\b/.test(q)) finish = "pla";
 
   // Explicit form overrides
-  if (/\b(wall|fridge|refrigerator|tile|flat\s+panel)\b/.test(q)) form = "tile";
-  else if (/\b(desk|wedge|monitor|stand|monolith)\b/.test(q)) form = "desk";
-  else if (/\b(dial|puck|round|circular|knob\s+only)\b/.test(q)) form = "dial";
-  else if (/\b(pocket|handheld|field|portable|gameboy)\b/.test(q)) form = "field";
+  if (/\b(wall|fridge|refrigerator|tile|flat\s+panel|totem)\b/.test(q)) form = "tile";
+  else if (/\b(desk|wedge|monitor|stand|monolith|counter|dispenser)\b/.test(q)) form = "desk";
+  else if (/\b(dial|puck|round|circular|dock)\b/.test(q)) form = "dial";
+  else if (/\b(pocket|handheld|field|portable|radio)\b/.test(q)) form = "field";
 
   // Explicit display overrides
-  if (/\b(e-?ink|e-?paper|epaper|paper\s+screen)\b/.test(q)) {
+  if (/\b(screenless|no\s+screen|without\s+a\s+screen|ambient\s+only)\b/.test(q)) {
+    displayEnabled = false;
+    displayId = null;
+    features.hasAmbientLightMatrix = true;
+    features.ambientGlowHex = features.ambientGlowHex ?? "#FA8231";
+    sensorIds.add("neopixel-jewel");
+    capabilityIds.add("ambient-glow");
+  } else if (/\b(e-?ink|e-?paper|epaper|paper\s+screen)\b/.test(q)) {
+    displayEnabled = true;
     displayTech = "eink";
     if (computeId === "m5stack-dial" || computeId === "feather-esp32s3-tft") {
       computeId = form === "tile" ? "xiao-esp32s3" : "feather-esp32s3";
     }
     displayId = form === "tile" ? "eink-42-waveshare" : "eink-29-wing";
+    capabilityIds.add("epaper-ink");
   } else if (/\b(color|colour|ips|tft|lcd)\b/.test(q)) {
+    displayEnabled = true;
     displayTech = "ips";
     if (computeId !== "m5stack-dial" && computeId !== "feather-esp32s3-tft") {
       displayId = "ips-154-st7789";
     }
   } else if (/\b(oled|monochrome)\b/.test(q)) {
+    displayEnabled = true;
     displayTech = "oled";
     if (computeId === "m5stack-dial" || computeId === "feather-esp32s3-tft") {
       computeId = "feather-esp32s3";
@@ -1011,16 +1373,38 @@ export function synthesizeLocalDesign(
   }
 
   // Explicit sensor & peripheral overrides
-  if (/\b(temp|humidity|pressure|barometer|air|voc|bme680|weather)\b/.test(q)) sensorIds.add("bme680");
-  if (/\b(laser|distance|ruler|tof|rangefinder|vl53)\b/.test(q)) sensorIds.add("vl53l0x");
-  if (/\b(compass|heading|north|magnetometer|lsm303)\b/.test(q)) sensorIds.add("lsm303agr");
-  if (/\b(flashlight|neopixel|led\s+ring|glow|lamp|light)\b/.test(q)) sensorIds.add("neopixel-jewel");
-  if (/\b(nfc|rfid|sticker|tap\s+tag)\b/.test(q)) sensorIds.add("ntag215-pack");
-  if (/\b(speaker|sound|voice|synth|chord|chime\s+amp)\b/.test(q)) audioId = "max98357a-speaker";
-  if (/\b(haptic|vibrat|silent|rumble)\b/.test(q)) audioId = "drv2605l-haptic";
+  if (/\b(temp|humidity|pressure|barometer|air|voc|bme680|weather)\b/.test(q)) {
+    sensorIds.add("bme680");
+    capabilityIds.add("air-atmosphere");
+  }
+  if (/\b(laser|distance|ruler|tof|rangefinder|vl53)\b/.test(q)) {
+    sensorIds.add("vl53l0x");
+    capabilityIds.add("tof-laser");
+  }
+  if (/\b(compass|heading|north|magnetometer|lsm303)\b/.test(q)) {
+    sensorIds.add("lsm303agr");
+    capabilityIds.add("imu-compass");
+  }
+  if (/\b(flashlight|neopixel|led\s+ring|glow|lamp|light)\b/.test(q)) {
+    sensorIds.add("neopixel-jewel");
+    features.hasAmbientLightMatrix = true;
+    capabilityIds.add("ambient-glow");
+  }
+  if (/\b(nfc|rfid|sticker|tap\s+tag|token)\b/.test(q)) {
+    sensorIds.add("ntag215-pack");
+    features.hasNfcLandingPad = true;
+    capabilityIds.add("nfc-tokens");
+  }
+  if (/\b(speaker|sound|voice|synth|chord|story)\b/.test(q)) {
+    audioId = "max98357a-speaker";
+    capabilityIds.add("i2s-voice");
+  }
+  if (/\b(haptic|vibrat|silent|rumble|heartbeat)\b/.test(q)) {
+    audioId = "drv2605l-haptic";
+    capabilityIds.add("haptic-clicks");
+  }
   if (/\b(magnet|magnetic|fridge)\b/.test(q)) useMagnets = true;
 
-  // Explicit no-solder / custom-pcb overrides
   const wantsNoSolder = /\b(no[\s-]?solder|zero[\s-]?solder|snap[\s-]?together|beginner)\b/.test(q);
   const wantsCustomPcb = /\b(custom\s+pcb|jlcpcb|thin\s+pcb|pcb\s+handoff)\b/.test(q);
 
@@ -1031,6 +1415,7 @@ export function synthesizeLocalDesign(
       encoderId = null;
       keysId = null;
       audioId = null;
+      displayEnabled = true;
       displayTech = "ips";
       keyCount = 0;
       keyLabels = [];
@@ -1039,27 +1424,28 @@ export function synthesizeLocalDesign(
       displayId = null;
       keysId = null;
       audioId = null;
+      displayEnabled = true;
       displayTech = "ips";
       if (encoderId === "bourns-pec11r") encoderId = "stemma-encoder";
       sensorIds.delete("neopixel-jewel");
     }
   }
 
-  // Prevent magnet + compass conflict
   if (useMagnets && sensorIds.has("lsm303agr")) {
     useMagnets = false;
   }
 
-  // Dimensions calibrated to form factor + active display
   let dimensions: DeviceDesign["dimensions"];
   if (form === "tile") {
-    dimensions = { width: 112, depth: 112, height: wantsCustomPcb ? 14 : 17, radius: 12, wall: 2.2 };
+    dimensions = { width: 102, depth: 102, height: wantsCustomPcb ? 14 : 20, radius: 14, wall: 2.4 };
   } else if (form === "desk") {
-    dimensions = { width: 128, depth: 62, height: wantsCustomPcb ? 32 : 42, radius: 6, wall: 2.8 };
+    dimensions = features.hasThermalPaperSlot
+      ? { width: 96, depth: 82, height: wantsCustomPcb ? 44 : 52, radius: 8, wall: 2.8 }
+      : { width: 128, depth: 62, height: wantsCustomPcb ? 32 : 42, radius: 6, wall: 2.8 };
   } else if (form === "dial") {
-    dimensions = { width: 86, depth: 86, height: wantsCustomPcb ? 28 : 35, radius: 43, wall: 2.6 };
+    dimensions = { width: 92, depth: 92, height: wantsCustomPcb ? 28 : 34, radius: 46, wall: 2.6 };
   } else {
-    dimensions = { width: 118, depth: 72, height: wantsCustomPcb ? 18 : 24, radius: 10, wall: 2.4 };
+    dimensions = { width: 114, depth: 66, height: wantsCustomPcb ? 18 : 24, radius: 9, wall: 2.4 };
   }
 
   const resolution: [number, number] =
@@ -1080,6 +1466,11 @@ export function synthesizeLocalDesign(
   const code = makeCode(name);
   const hasEncoder = Boolean(encoderId) || computeId === "m5stack-dial";
   const kidSafe = Boolean(dials?.kidSafe || /\b(kid|kids|child|toddler|drop[\s-]?safe)\b/.test(q));
+  const hasAnyFeature =
+    Boolean(features.hasAntenna) ||
+    Boolean(features.hasThermalPaperSlot) ||
+    Boolean(features.hasNfcLandingPad) ||
+    Boolean(features.hasAmbientLightMatrix);
 
   let synthesized: DeviceDesign = {
     id: slugify(name),
@@ -1088,8 +1479,8 @@ export function synthesizeLocalDesign(
     categoryLabel,
     tagline:
       cleanPrompt.length > 10
-        ? cleanPrompt.slice(0, 130)
-        : `Custom ${form} hardware instrument crafted around real off-the-shelf breakouts.`,
+        ? cleanPrompt.slice(0, 140)
+        : `Purpose-built ${form} hardware object crafted around real off-the-shelf modules.`,
     prompt: cleanPrompt || base.prompt,
     form,
     finish,
@@ -1097,7 +1488,7 @@ export function synthesizeLocalDesign(
     sparkVibe: base.sparkVibe,
     buildMode: wantsCustomPcb ? "custom-pcb" : "breakouts",
     display: {
-      enabled: true,
+      enabled: displayEnabled,
       tech: displayTech,
       theme,
       resolution,
@@ -1122,20 +1513,25 @@ export function synthesizeLocalDesign(
       batteryId,
       useMagnets,
     },
+    features: hasAnyFeature ? features : undefined,
     silkscreenTop: `${code} // ${name.toUpperCase()}`,
     firmwareStack:
       computeId === "m5stack-dial"
         ? "Arduino / PlatformIO (M5Dial)"
+        : features.hasAntenna
+        ? "Arduino / RadioLib SX1262 LoRa 915MHz"
         : computeId === "xiao-esp32s3" && displayTech === "eink"
         ? "ESPHome / Arduino Deep Sleep + GxEPD2"
         : "CircuitPython 9 (Adafruit Bundle)",
     firmwareSnippet: "",
     printFilament: kidSafe ? "PETG + TPU Bumper" : form === "dial" ? "PETG" : "PLA Matte",
-    printHoursEst: form === "desk" ? 4.0 : form === "tile" ? 3.7 : form === "dial" ? 2.6 : 3.3,
-    printGramsEst: form === "desk" ? 88 : form === "tile" ? 72 : form === "dial" ? 54 : 66,
+    printHoursEst: form === "desk" ? 4.2 : form === "tile" ? 3.4 : form === "dial" ? 2.9 : 3.2,
+    printGramsEst: form === "desk" ? 96 : form === "tile" ? 68 : form === "dial" ? 64 : 66,
     honestLimits: [
-      "Synthesized locally from Detent's verified component catalog — inspect the Compatibility Checks tab before ordering.",
-      displayTech === "eink"
+      "Synthesized locally from Detent's verified module catalog — inspect Compatibility & Live Shop before ordering.",
+      !displayEnabled
+        ? "Screenless build keeps attention in the room — tune LED diffuser thickness (2–3mm) so light spreads evenly."
+        : displayTech === "eink"
         ? "E-ink refreshes take 1.5–2 seconds; design UI around calm per-minute updates."
         : "Adjust OLED/IPS brightness to 50% for multi-day pocket battery life.",
     ],
@@ -1146,6 +1542,9 @@ export function synthesizeLocalDesign(
   if (kidSafe) {
     synthesized = applyKidSafeMode(synthesized, true);
   }
+  synthesized.productBrief = ensureProductBrief(synthesized, {
+    capabilityIds: Array.from(capabilityIds),
+  });
   synthesized.firmwareSnippet = generateFirmwareForDesign(synthesized);
   return synthesized;
 }
@@ -1159,7 +1558,6 @@ export function extractConceptsFromBrainstorm(
     return dealSparkConcepts(dials, 1);
   }
 
-  // Split pasted chat transcripts, bullets, numbered lists, or blank-line paragraphs
   const candidateChunks = raw
     .split(/\n+/)
     .map((line) =>
@@ -1173,7 +1571,6 @@ export function extractConceptsFromBrainstorm(
   if (candidateChunks.length >= 2) {
     prompts = candidateChunks.slice(0, 4);
   } else {
-    // Split a single block into sentences/clauses
     const sentences = raw
       .split(/(?<=[.!?])\s+|;\s+/)
       .map((s) => s.trim())
@@ -1181,11 +1578,11 @@ export function extractConceptsFromBrainstorm(
     if (sentences.length >= 2) {
       prompts = sentences.slice(0, 4);
     } else {
-      // Create 3 distinct hardware interpretations of the single idea
+      // Three genuinely divergent physical interpretations — never 3 variations of the same box!
       prompts = [
-        `${raw} — pocket handheld with OLED and tactile keys`,
-        `${raw} — calm walnut e-ink desk monolith with brass detent dial`,
-        `${raw} — zero-solder translucent round dial relic`,
+        `${raw} — screenless frosted ambient light totem with warm diffused glow and haptic pulse`,
+        `${raw} — matte ceramic one-button thermal receipt paper printer for tangible daily slips`,
+        `${raw} — oiled-walnut NFC rotary dock or e-paper desk monolith with brass detent dial`,
       ];
     }
   }

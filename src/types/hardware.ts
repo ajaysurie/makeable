@@ -97,9 +97,14 @@ export interface DeviceDisplaySpec {
   enabled: boolean;
   tech: DisplayTech;
   theme:
+    | "touchstone"
+    | "hearth"
+    | "chit"
+    | "beacon"
+    | "plinth"
+    | "loom"
     | "sidequest"
     | "lodestone"
-    | "plinth"
     | "chordling"
     | "daybreak"
     | "bloom"
@@ -109,6 +114,31 @@ export interface DeviceDisplaySpec {
   headline: string;
   subline: string;
   accentHex?: string;
+}
+
+export interface ProductBrief {
+  moment: string;
+  ritual: string;
+  antiFeatures: string[];
+  capabilityIds: string[];
+  howItWorks: string[];
+  shoppingSlots: Array<{
+    slotId: string;
+    role: string;
+    query: string;
+    preferredVendor?: "adafruit" | "m5stack" | "pimoroni" | "lilygo" | "any";
+    why: string;
+    quantity?: number;
+    meshPartId?: CatalogComponent["meshPartId"];
+  }>;
+}
+
+export interface DistinctiveHardwareFeatures {
+  hasAntenna?: boolean;
+  hasThermalPaperSlot?: boolean;
+  hasNfcLandingPad?: boolean;
+  hasAmbientLightMatrix?: boolean;
+  ambientGlowHex?: string;
 }
 
 export interface DeviceControlsSpec {
@@ -154,6 +184,8 @@ export interface DeviceDesign {
   honestLimits: string[];
   kidSafe?: boolean;
   synthesizedBy?: "preset" | "local" | "openai" | "anthropic" | "gemini";
+  productBrief?: ProductBrief;
+  features?: DistinctiveHardwareFeatures;
 }
 
 export interface DeviceSimulationState {

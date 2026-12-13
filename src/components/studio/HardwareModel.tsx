@@ -61,6 +61,10 @@ interface LayoutSpec {
   led: { x: number; z: number };
   speakerSlots: { x: number; z: number; count: number } | null;
   badge: { x: number; z: number };
+  thermalSlot: { x: number; z: number; width: number } | null;
+  nfcPad: { x: number; z: number; radius: number } | null;
+  ambientMatrix: { x: number; z: number; w: number; d: number } | null;
+  antenna: { x: number; z: number } | null;
   cornerInsetX: number;
   cornerInsetZ: number;
   pcbW: number;
@@ -92,6 +96,11 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
   const hasEnc = design.controls.hasEncoder;
   const keyCount = design.controls.keyCount;
   const hasRightControls = hasEnc || keyCount > 0;
+  const hasThermal = Boolean(design.features?.hasThermalPaperSlot);
+  const hasNfcPad = Boolean(design.features?.hasNfcLandingPad) && !hasDisp;
+  const hasAmbient = Boolean(design.features?.hasAmbientLightMatrix) && !hasDisp;
+  const hasAntenna = Boolean(design.features?.hasAntenna);
+  const hasPrimaryFaceFeature = hasDisp || hasNfcPad || hasAmbient;
 
   let display: LayoutSpec["display"] = null;
   let encoder: LayoutSpec["encoder"] = null;
@@ -101,6 +110,10 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
   let speakerSlots: LayoutSpec["speakerSlots"] = design.modules.audioId
     ? { x: w * 0.25, z: -d * 0.37, count: 6 }
     : null;
+  let thermalSlot: LayoutSpec["thermalSlot"] = null;
+  let nfcPad: LayoutSpec["nfcPad"] = null;
+  let ambientMatrix: LayoutSpec["ambientMatrix"] = null;
+  let antenna: LayoutSpec["antenna"] = null;
 
   if (design.form === "dial") {
     const r = w * 0.5;
@@ -108,12 +121,25 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
       const dw = r * 1.12;
       const dd = r * (hasEnc ? 0.72 : 1.05);
       display = { x: 0, z: hasEnc ? -r * 0.22 : 0, w: dw, d: dd };
+    } else if (hasNfcPad) {
+      nfcPad = {
+        x: 0,
+        z: hasEnc ? -r * 0.24 : 0,
+        radius: hasEnc ? Math.min(18, r * 0.42) : Math.min(26, r * 0.6),
+      };
+    } else if (hasAmbient) {
+      ambientMatrix = {
+        x: 0,
+        z: hasEnc ? -r * 0.22 : 0,
+        w: r * 1.08,
+        d: r * (hasEnc ? 0.68 : 1.0),
+      };
     }
     if (hasEnc) {
       encoder = {
         x: 0,
-        z: hasDisp ? r * 0.42 : 0,
-        radius: hasDisp ? Math.min(12, r * 0.28) : Math.min(18, r * 0.44),
+        z: hasPrimaryFaceFeature ? r * 0.42 : 0,
+        radius: hasPrimaryFaceFeature ? Math.min(12, r * 0.28) : Math.min(18, r * 0.44),
         height: 9.5,
       };
     }
@@ -131,6 +157,16 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
         });
       }
     }
+    if (hasThermal) {
+      thermalSlot = {
+        x: 0,
+        z: -r * 0.44,
+        width: Math.min(58, w * 0.62),
+      };
+    }
+    if (hasAntenna) {
+      antenna = { x: -r * 0.54, z: -r * 0.54 };
+    }
     led = { x: 0, z: -r * 0.74 };
     badge = { x: 0, z: r * 0.76 };
     speakerSlots = design.modules.audioId
@@ -143,6 +179,19 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
         z: keyCount > 0 || hasEnc ? -d * 0.1 : 0,
         w: w - wall * 2 - 11,
         d: d - wall * 2 - (keyCount > 0 || hasEnc ? 24 : 14),
+      };
+    } else if (hasNfcPad) {
+      nfcPad = {
+        x: 0,
+        z: keyCount > 0 || hasEnc ? -d * 0.1 : 0,
+        radius: Math.min(26, Math.min(w, d) * 0.28),
+      };
+    } else if (hasAmbient) {
+      ambientMatrix = {
+        x: 0,
+        z: keyCount > 0 || hasEnc ? -d * 0.1 : 0,
+        w: w - wall * 2 - 16,
+        d: d - wall * 2 - (keyCount > 0 || hasEnc ? 28 : 18),
       };
     }
     if (hasEnc) {
@@ -166,6 +215,16 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
           index: i,
         });
       }
+    }
+    if (hasThermal) {
+      thermalSlot = {
+        x: 0,
+        z: -d * 0.34,
+        width: Math.min(58, w - wall * 2 - 14),
+      };
+    }
+    if (hasAntenna) {
+      antenna = { x: -w * 0.36, z: -d * 0.38 };
     }
     led = { x: w * 0.38, z: -d * 0.41 };
     badge = { x: -w * 0.28, z: -d * 0.41 };
@@ -195,10 +254,41 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
           d: innerD * 0.78,
         };
       }
+    } else if (hasNfcPad) {
+      const padRadius = hasRightControls
+        ? Math.min(23, innerW * 0.27, innerD * 0.4)
+        : Math.min(26, innerW * 0.34, innerD * 0.42);
+      nfcPad = {
+        x: hasRightControls ? -innerW * 0.21 : 0,
+        z: 0,
+        radius: padRadius,
+      };
+    } else if (hasAmbient) {
+      ambientMatrix = hasRightControls
+        ? {
+            x: -innerW * 0.21,
+            z: 0,
+            w: innerW * 0.56,
+            d: innerD * 0.76,
+          }
+        : {
+            x: 0,
+            z: 0,
+            w: innerW * 0.82,
+            d: innerD * 0.76,
+          };
     }
 
-    const rightCenterX = hasDisp ? innerW * 0.31 : 0;
-    const rightSpanW = hasDisp ? innerW * 0.34 : innerW * 0.78;
+    const rightCenterX = hasPrimaryFaceFeature ? innerW * 0.31 : 0;
+    const rightSpanW = hasPrimaryFaceFeature ? innerW * 0.34 : innerW * 0.78;
+
+    if (hasThermal) {
+      thermalSlot = {
+        x: hasPrimaryFaceFeature && hasRightControls ? -innerW * 0.12 : 0,
+        z: hasPrimaryFaceFeature ? -d * 0.38 : -innerD * 0.22,
+        width: Math.min(58, innerW * 0.74),
+      };
+    }
 
     if (hasEnc) {
       const knobR = Math.max(
@@ -207,14 +297,18 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
       );
       encoder = {
         x: rightCenterX,
-        z: keyCount > 0 ? -innerD * 0.18 : 0,
+        z: keyCount > 0 ? -innerD * 0.18 : hasThermal && !hasPrimaryFaceFeature ? innerD * 0.2 : 0,
         radius: knobR,
         height: 9.8,
       };
     }
 
     if (keyCount > 0) {
-      const zCenter = hasEnc ? innerD * 0.26 : 0;
+      const zCenter = hasEnc
+        ? innerD * 0.26
+        : hasThermal && !hasPrimaryFaceFeature
+          ? innerD * 0.24
+          : 0;
       if (keyCount === 4) {
         // 2x2 neat tactile matrix
         const kw = Math.min(12.2, rightSpanW * 0.42);
@@ -236,9 +330,9 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
         // 1 or 3 crisp horizontal keys
         const kw =
           keyCount === 1
-            ? Math.min(16, rightSpanW * 0.56)
+            ? Math.min(18, rightSpanW * 0.56)
             : Math.min(11.4, (rightSpanW - 5) / 3);
-        const kd = keyCount === 1 ? 12.5 : 11.4;
+        const kd = keyCount === 1 ? 13.0 : 11.4;
         const pitch = kw + 2.6;
         for (let i = 0; i < keyCount; i++) {
           keys.push({
@@ -252,8 +346,19 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
       }
     }
 
+    if (hasAntenna) {
+      antenna = {
+        x: -w * 0.36,
+        z: -d * 0.36,
+      };
+    }
+
     led = {
-      x: hasDisp ? -innerW * 0.46 : -innerW * 0.4,
+      x: hasAntenna
+        ? -innerW * 0.2
+        : hasPrimaryFaceFeature
+          ? -innerW * 0.46
+          : -innerW * 0.4,
       z: -innerD * 0.45,
     };
     badge = {
@@ -267,6 +372,7 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
 
   const cornerInset = Math.max(5.5, Math.min(9, wall + 4.2));
   const pcbMargin = wall + 3.2;
+  const dialInscribe = design.form === "dial" ? 0.63 : 1;
 
   return {
     w,
@@ -282,12 +388,16 @@ function computeDeviceLayout(design: DeviceDesign): LayoutSpec {
     led,
     speakerSlots,
     badge,
-    cornerInsetX: w * 0.5 - cornerInset,
-    cornerInsetZ: d * 0.5 - cornerInset,
-    pcbW: Math.max(24, w - pcbMargin * 2),
-    pcbD: Math.max(24, d - pcbMargin * 2),
-    batteryW: Math.max(18, (w - pcbMargin * 2) * 0.58),
-    batteryD: Math.max(16, (d - pcbMargin * 2) * 0.56),
+    thermalSlot,
+    nfcPad,
+    ambientMatrix,
+    antenna,
+    cornerInsetX: (w * 0.5 - cornerInset) * dialInscribe,
+    cornerInsetZ: (d * 0.5 - cornerInset) * dialInscribe,
+    pcbW: Math.max(24, (w - pcbMargin * 2) * dialInscribe),
+    pcbD: Math.max(24, (d - pcbMargin * 2) * dialInscribe),
+    batteryW: Math.max(18, (w - pcbMargin * 2) * 0.58 * dialInscribe),
+    batteryD: Math.max(16, (d - pcbMargin * 2) * 0.56 * dialInscribe),
   };
 }
 
@@ -737,6 +847,8 @@ export function HardwareModel({
   const explodeCurRef = useRef(explode);
   const keyPressDepthRef = useRef<number[]>([0, 0, 0, 0]);
   const knobAngleRef = useRef(sim.encoderSteps * ((Math.PI * 2) / 24));
+  const paperAdvanceRef = useRef(0);
+  const [ticketCount, setTicketCount] = useState(0);
   const [draggingKnob, setDraggingKnob] = useState(false);
 
   // Sync external encoderSteps changes smoothly
@@ -788,6 +900,10 @@ export function HardwareModel({
   const handleKeyDown = (e: ThreeEvent<PointerEvent>, idx: number) => {
     e.stopPropagation();
     keyPressDepthRef.current[idx] = 1.2 * MM_TO_WORLD;
+    if (design.features?.hasThermalPaperSlot) {
+      paperAdvanceRef.current = 1;
+      setTicketCount((c) => c + 1);
+    }
     onPressKey?.(idx);
     onSelectPart?.("keys");
   };
@@ -979,6 +1095,15 @@ export function HardwareModel({
         keyPressDepthRef.current[i],
         0,
         1 - Math.exp(-dt * 16),
+      );
+    }
+
+    // Smooth thermal paper advance spring settle
+    if (paperAdvanceRef.current > 0.001) {
+      paperAdvanceRef.current = THREE.MathUtils.lerp(
+        paperAdvanceRef.current,
+        0,
+        1 - Math.exp(-dt * 5.2),
       );
     }
   });
@@ -1717,6 +1842,81 @@ export function HardwareModel({
                   </mesh>
                 </group>
               ))}
+
+              {/* Distinctive Hardware Archetype 1: Thermal Receipt Printer Slot & Curled Paper */}
+              {layout.thermalSlot && (
+                <ThermalReceiptSlot
+                  position={[
+                    layout.thermalSlot.x * MM_TO_WORLD,
+                    (getTopSurfaceYMm(layout, layout.thermalSlot.z) -
+                      layout.bottomH -
+                      layout.seamMm +
+                      0.08) *
+                      MM_TO_WORLD,
+                    layout.thermalSlot.z * MM_TO_WORLD,
+                  ]}
+                  tiltRad={layout.deskTiltRad}
+                  slotWidthMm={layout.thermalSlot.width}
+                  ticketNumber={42 + ticketCount + sim.completedCount}
+                  advanceRef={paperAdvanceRef}
+                />
+              )}
+
+              {/* Distinctive Hardware Archetype 2: NFC Wooden-Token Brass Landing Pad */}
+              {layout.nfcPad && (
+                <NfcLandingPad
+                  position={[
+                    layout.nfcPad.x * MM_TO_WORLD,
+                    (getTopSurfaceYMm(layout, layout.nfcPad.z) -
+                      layout.bottomH -
+                      layout.seamMm +
+                      0.08) *
+                      MM_TO_WORLD,
+                    layout.nfcPad.z * MM_TO_WORLD,
+                  ]}
+                  tiltRad={layout.deskTiltRad}
+                  radiusMm={layout.nfcPad.radius}
+                  isDarkShell={design.finish === "walnut"}
+                  isRunning={sim.isRunning}
+                  activePulseKey={sim.completedCount + sim.encoderSteps}
+                />
+              )}
+
+              {/* Distinctive Hardware Archetype 3: Screenless Diffused 5×5 Ambient Light Matrix */}
+              {layout.ambientMatrix && (
+                <AmbientLightMatrix
+                  position={[
+                    layout.ambientMatrix.x * MM_TO_WORLD,
+                    (getTopSurfaceYMm(layout, layout.ambientMatrix.z) -
+                      layout.bottomH -
+                      layout.seamMm +
+                      0.06) *
+                      MM_TO_WORLD,
+                    layout.ambientMatrix.z * MM_TO_WORLD,
+                  ]}
+                  tiltRad={layout.deskTiltRad}
+                  widthMm={layout.ambientMatrix.w}
+                  depthMm={layout.ambientMatrix.d}
+                  baseGlowHex={design.features?.ambientGlowHex ?? "#FA8231"}
+                  encoderSteps={sim.encoderSteps}
+                  isRunning={sim.isRunning}
+                />
+              )}
+
+              {/* Distinctive Hardware Archetype 4: Off-Grid LoRa 915MHz Knurled Brass SMA Antenna */}
+              {layout.antenna && (
+                <LoraSmaAntenna
+                  position={[
+                    layout.antenna.x * MM_TO_WORLD,
+                    (getTopSurfaceYMm(layout, layout.antenna.z) -
+                      layout.bottomH -
+                      layout.seamMm +
+                      0.04) *
+                      MM_TO_WORLD,
+                    layout.antenna.z * MM_TO_WORLD,
+                  ]}
+                />
+              )}
             </group>
           )}
         </group>
@@ -1941,6 +2141,573 @@ function KeycapMesh({
           emissive={emissive}
           emissiveIntensity={emissiveIntensity}
         />
+      </mesh>
+    </group>
+  );
+}
+
+/* ============================================================================
+ * DISTINCTIVE 3D HARDWARE ARCHETYPE COMPONENTS
+ * 1. ThermalReceiptSlot — Brushed stainless/brass tear bar + serrated teeth + curled paper
+ * 2. NfcLandingPad — Heirloom recessed circular pad with concentric milled brass target rings
+ * 3. AmbientLightMatrix — Frosted-opal diffuser window over live breathing 5×5 warm LED array
+ * 4. LoraSmaAntenna — Knurled brass SMA bulkhead collar + stubby 915MHz rubber-ducky mast
+ * ========================================================================== */
+
+/** Softly curled 58mm thermal paper ribbon rising ~18mm out of the tear-bar slot */
+function createCurledReceiptGeometry(
+  paperWidthMm: number,
+  peekHeightMm: number,
+): THREE.BufferGeometry {
+  const segsY = 20;
+  const segsX = 6;
+  const geo = new THREE.PlaneGeometry(paperWidthMm, peekHeightMm, segsX, segsY);
+  const pos = geo.getAttribute("position");
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    // Normalize t = 0 at base inside slot, t = 1 at top serrated edge
+    const t = (pos.getY(i) + peekHeightMm * 0.5) / peekHeightMm;
+    // Graceful natural thermal-roll forward curl (+Z) with slight paper crown
+    const curlAngle = t * t * 0.72;
+    const y = t * peekHeightMm * Math.cos(curlAngle * 0.52);
+    const z = Math.pow(t, 2.05) * 6.8 + Math.sin((x / paperWidthMm) * Math.PI) * 0.28 * t;
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Crisp procedural monospace thermal receipt texture */
+function createThermalPaperTexture(ticketNumber: number): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 224;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  // Warm cream matte thermal paper stock
+  ctx.fillStyle = "#F7F2E6";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle top serrated tear shadow & paper grain
+  ctx.fillStyle = "rgba(42, 39, 32, 0.05)";
+  for (let y = 0; y < canvas.height; y += 6) {
+    ctx.fillRect(0, y, canvas.width, 1);
+  }
+  ctx.fillStyle = "rgba(38, 35, 29, 0.14)";
+  for (let x = 0; x < canvas.width; x += 10) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 5, 5);
+    ctx.lineTo(x + 10, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const pad = 20;
+  const numStr = String(ticketNumber).padStart(3, "0");
+  const missionCycle = [
+    ["BREW POUR-OVER", "NO PHONE TIL 9AM"],
+    ["SHIP ONE THING", "WALK 20 MIN"],
+    ["SKETCH IN INK", "READ 1 CHAPTER"],
+    ["BREW POUR-OVER", "NO PHONE TIL 9AM"],
+  ];
+  const pair = missionCycle[Math.abs(ticketNumber) % missionCycle.length];
+
+  // Crisp charcoal thermal print
+  ctx.fillStyle = "#22211E";
+  ctx.font = "700 20px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.textBaseline = "top";
+  ctx.fillText(`CHIT #${numStr}`, pad, 16);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#5B5850";
+  ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText("07:45 AM", canvas.width - pad, 20);
+  ctx.textAlign = "left";
+
+  // Dotted thermal rule
+  ctx.fillStyle = "#48453E";
+  ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText("---------------------------", pad, 44);
+
+  ctx.fillStyle = "#22211E";
+  ctx.font = "700 16px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText("TODAY'S MISSION", pad, 66);
+
+  ctx.font = "600 15px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(`· ${pair[0]}`, pad, 94);
+  ctx.fillText(`· ${pair[1]}`, pad, 120);
+
+  // Subtle monospace footer barcode
+  const barY = 158;
+  ctx.fillStyle = "#2C2B27";
+  for (let i = 0; i < 34; i++) {
+    const bw = (i * 7 + ticketNumber) % 3 === 0 ? 4 : 2;
+    const bx = pad + i * 8;
+    if (bx + bw < canvas.width - pad) {
+      ctx.fillRect(bx, barY, bw, 22);
+    }
+  }
+
+  ctx.fillStyle = "#6C685F";
+  ctx.font = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText("DETENT · 58MM THERMAL · NO CLOUD", pad, 190);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function ThermalReceiptSlot({
+  position,
+  tiltRad,
+  slotWidthMm,
+  ticketNumber,
+  advanceRef,
+}: {
+  position: [number, number, number];
+  tiltRad: number;
+  slotWidthMm: number;
+  ticketNumber: number;
+  advanceRef: React.MutableRefObject<number>;
+}) {
+  const paperGroupRef = useRef<THREE.Group>(null);
+  const paperWidthMm = Math.max(24, slotWidthMm - 4.5);
+  const peekHeightMm = 18.5;
+
+  const paperGeo = useMemo(
+    () => createCurledReceiptGeometry(paperWidthMm, peekHeightMm),
+    [paperWidthMm],
+  );
+  const paperTex = useMemo(
+    () => createThermalPaperTexture(ticketNumber),
+    [ticketNumber],
+  );
+
+  useEffect(() => {
+    return () => {
+      paperGeo.dispose();
+    };
+  }, [paperGeo]);
+
+  useEffect(() => {
+    return () => {
+      paperTex?.dispose();
+    };
+  }, [paperTex]);
+
+  useFrame((state) => {
+    if (!paperGroupRef.current) return;
+    const feedLift = advanceRef.current * 4.5 * MM_TO_WORLD;
+    const microFlutter = Math.sin(state.clock.getElapsedTime() * 1.6) * 0.004;
+    paperGroupRef.current.position.y = 0.002 + feedLift;
+    paperGroupRef.current.rotation.x = microFlutter;
+  });
+
+  const toothCount = Math.max(12, Math.min(26, Math.floor(slotWidthMm / 2.4)));
+  const slotW = slotWidthMm * MM_TO_WORLD;
+
+  return (
+    <group position={position} rotation={[tiltRad, 0, 0]}>
+      {/* Recessed brushed stainless / warm brass outer tear-bar surround */}
+      <mesh position={[0, -0.002, 0]} castShadow receiveShadow>
+        <boxGeometry args={[slotW + 0.055, 0.012, 0.088]} />
+        <meshPhysicalMaterial
+          color="#C9CCCA"
+          metalness={0.92}
+          roughness={0.26}
+          clearcoat={0.14}
+        />
+      </mesh>
+
+      {/* Warm machined brass inner tear-bar blade lip */}
+      <mesh position={[0, 0.0045, 0.022]} castShadow>
+        <boxGeometry args={[slotW + 0.02, 0.005, 0.018]} />
+        <meshStandardMaterial color="#D4A84E" metalness={0.9} roughness={0.22} />
+      </mesh>
+
+      {/* Dark recessed paper feed throat */}
+      <mesh position={[0, 0.002, -0.002]}>
+        <boxGeometry args={[slotW, 0.014, 0.032]} />
+        <meshStandardMaterial color="#151614" roughness={0.95} />
+      </mesh>
+
+      {/* Fine serrated brass tear teeth along front lip */}
+      <group position={[0, 0.0085, 0.015]}>
+        {Array.from({ length: toothCount }).map((_, idx) => {
+          const tx =
+            ((idx / Math.max(1, toothCount - 1)) - 0.5) * (slotW - 0.024);
+          return (
+            <mesh key={idx} position={[tx, 0, 0]} rotation={[0, Math.PI / 4, 0]}>
+              <coneGeometry args={[0.0065, 0.011, 3]} />
+              <meshStandardMaterial
+                color="#D9B15E"
+                metalness={0.92}
+                roughness={0.2}
+              />
+            </mesh>
+          );
+        })}
+      </group>
+
+      {/* Softly curled cream thermal paper ticket peeking 18.5mm out of slot */}
+      <group ref={paperGroupRef} position={[0, 0.002, -0.002]}>
+        <mesh geometry={paperGeo} scale={MM_TO_WORLD} castShadow receiveShadow>
+          <meshStandardMaterial
+            map={paperTex ?? null}
+            color="#FAF6EC"
+            roughness={0.84}
+            metalness={0.0}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** Heirloom Braun / B&O recessed circular NFC token landing pad with milled brass target rings */
+function NfcLandingPad({
+  position,
+  tiltRad,
+  radiusMm,
+  isDarkShell,
+  isRunning,
+  activePulseKey,
+}: {
+  position: [number, number, number];
+  tiltRad: number;
+  radiusMm: number;
+  isDarkShell: boolean;
+  isRunning: boolean;
+  activePulseKey: number;
+}) {
+  const glowMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const pulseBoostRef = useRef(0);
+  const lastPulseKeyRef = useRef(activePulseKey);
+
+  if (lastPulseKeyRef.current !== activePulseKey) {
+    lastPulseKeyRef.current = activePulseKey;
+    pulseBoostRef.current = 1;
+  }
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05);
+    pulseBoostRef.current = THREE.MathUtils.lerp(
+      pulseBoostRef.current,
+      0,
+      1 - Math.exp(-dt * 3.5),
+    );
+    if (glowMatRef.current) {
+      const t = state.clock.getElapsedTime();
+      const breathe = 0.5 + 0.5 * Math.sin(t * (isRunning ? 2.4 : 1.2));
+      glowMatRef.current.emissiveIntensity =
+        (isRunning ? 0.85 : 0.38) + breathe * 0.45 + pulseBoostRef.current * 1.4;
+    }
+  });
+
+  const r = radiusMm * MM_TO_WORLD;
+
+  return (
+    <group position={position} rotation={[tiltRad, 0, 0]}>
+      {/* Outer chamfered dark recess dish */}
+      <mesh position={[0, -0.004, 0]} receiveShadow>
+        <cylinderGeometry args={[r * 1.04, r * 1.0, 0.012, 64]} />
+        <meshStandardMaterial
+          color={isDarkShell ? "#1D1916" : "#2B2926"}
+          roughness={0.62}
+          metalness={0.18}
+        />
+      </mesh>
+
+      {/* Subtle warm glowing indicator halo tucked cleanly around the outer perimeter */}
+      <mesh position={[0, 0.0025, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[r * 0.99, 0.0042, 12, 64]} />
+        <meshStandardMaterial
+          ref={glowMatRef}
+          color="#F5B257"
+          emissive="#FA9732"
+          emissiveIntensity={0.65}
+          roughness={0.25}
+        />
+      </mesh>
+
+      {/* Recessed velvet-matte ceramic/slate token landing bed */}
+      <mesh position={[0, 0.0028, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <circleGeometry args={[r * 0.95, 64]} />
+        <meshPhysicalMaterial
+          color={isDarkShell ? "#27211C" : "#35332E"}
+          roughness={0.76}
+          metalness={0.08}
+          clearcoat={0.08}
+        />
+      </mesh>
+
+      {/* 3 Concentric Precision-Milled Brass Target Rings (#D4A84E) */}
+      {[0.82, 0.56, 0.3].map((scale, idx) => (
+        <mesh
+          key={idx}
+          position={[0, 0.0038, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          castShadow
+        >
+          <torusGeometry
+            args={[r * scale, idx === 0 ? 0.0048 : 0.0034, 12, 64]}
+          />
+          <meshStandardMaterial
+            color="#D4A84E"
+            metalness={0.93}
+            roughness={0.22}
+          />
+        </mesh>
+      ))}
+
+      {/* Center Milled Brass Pinpoint & 4 Cardinal Hairline Ticks */}
+      <mesh position={[0, 0.0042, 0]}>
+        <cylinderGeometry args={[r * 0.065, r * 0.065, 0.003, 24]} />
+        <meshStandardMaterial color="#D4A84E" metalness={0.94} roughness={0.2} />
+      </mesh>
+      {[0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2].map((angle, idx) => (
+        <mesh
+          key={idx}
+          position={[
+            Math.cos(angle) * r * 0.69,
+            0.0039,
+            Math.sin(angle) * r * 0.69,
+          ]}
+          rotation={[0, -angle, 0]}
+        >
+          <boxGeometry args={[r * 0.12, 0.0022, 0.004]} />
+          <meshStandardMaterial color="#D4A84E" metalness={0.92} roughness={0.24} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Screenless frosted-opal light diffuser window over a live breathing 5×5 warm LED array */
+function AmbientLightMatrix({
+  position,
+  tiltRad,
+  widthMm,
+  depthMm,
+  baseGlowHex,
+  encoderSteps,
+  isRunning,
+}: {
+  position: [number, number, number];
+  tiltRad: number;
+  widthMm: number;
+  depthMm: number;
+  baseGlowHex: string;
+  encoderSteps: number;
+  isRunning: boolean;
+}) {
+  const ledMeshRef = useRef<THREE.InstancedMesh>(null);
+  const diffuserMatRef = useRef<THREE.MeshPhysicalMaterial>(null);
+
+  const w = widthMm * MM_TO_WORLD;
+  const d = depthMm * MM_TO_WORLD;
+
+  // Curated warm Kelvin palette shifted live by turning the rotary encoder
+  const warmPalette = useMemo(
+    () => [
+      new THREE.Color("#E8531A"), // 1800K Deep Ember
+      new THREE.Color(baseGlowHex), // Default Hearth Warmth
+      new THREE.Color("#F7A23B"), // 2400K Candle Honey
+      new THREE.Color("#FAC568"), // 2800K Golden Dawn
+      new THREE.Color("#F2D99B"), // 3200K Soft Linen
+    ],
+    [baseGlowHex],
+  );
+  const scratchColor = useMemo(() => new THREE.Color(), []);
+  const scratchDummy = useMemo(() => new THREE.Object3D(), []);
+
+  const ledCoords = useMemo(() => {
+    const pts: Array<{ x: number; z: number; dist: number; phase: number }> = [];
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) {
+        const nx = (c - 2) / 2;
+        const nz = (r - 2) / 2;
+        pts.push({
+          x: nx * w * 0.34,
+          z: nz * d * 0.34,
+          dist: Math.hypot(nx, nz),
+          phase: r * 0.65 + c * 0.45,
+        });
+      }
+    }
+    return pts;
+  }, [w, d]);
+
+  // Seed static positions for the 5×5 internal LED emitter nodes
+  useEffect(() => {
+    const mesh = ledMeshRef.current;
+    if (!mesh) return;
+    ledCoords.forEach((pt, idx) => {
+      scratchDummy.position.set(pt.x, -0.0025, pt.z);
+      scratchDummy.scale.set(1, 1, 1);
+      scratchDummy.updateMatrix();
+      mesh.setMatrixAt(idx, scratchDummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [ledCoords, scratchDummy]);
+
+  useFrame((state) => {
+    const t = state.clock.getElapsedTime();
+    // Knob steps smoothly sweep warmth & brightness
+    const normShift = (((encoderSteps % 10) + 10) % 10) / 10;
+    const pFloat = normShift * (warmPalette.length - 1);
+    const idxA = Math.floor(pFloat);
+    const idxB = Math.min(warmPalette.length - 1, idxA + 1);
+    const frac = pFloat - idxA;
+
+    scratchColor.copy(warmPalette[idxA]).lerp(warmPalette[idxB], frac);
+
+    const breathe = 0.72 + 0.28 * Math.sin(t * (isRunning ? 2.1 : 1.15));
+    const brightnessGain = 0.75 + normShift * 0.55;
+
+    if (diffuserMatRef.current) {
+      diffuserMatRef.current.emissive.copy(scratchColor);
+      diffuserMatRef.current.emissiveIntensity = 0.88 * breathe * brightnessGain;
+    }
+
+    const mesh = ledMeshRef.current;
+    if (mesh) {
+      for (let i = 0; i < ledCoords.length; i++) {
+        const pt = ledCoords[i];
+        const radial = Math.max(0.35, 1.05 - pt.dist * 0.34);
+        const ripple = 0.85 + 0.15 * Math.sin(t * 2.2 + pt.phase);
+        const s = (0.95 + 0.25 * breathe * ripple) * radial;
+        scratchDummy.position.set(pt.x, -0.0002, pt.z);
+        scratchDummy.scale.set(s, 1, s);
+        scratchDummy.updateMatrix();
+        mesh.setMatrixAt(i, scratchDummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.color.copy(scratchColor);
+      mat.emissive.copy(scratchColor);
+      mat.emissiveIntensity = 3.2 * breathe * brightnessGain;
+    }
+  });
+
+  const ledRadius = Math.min(w, d) * 0.058;
+
+  return (
+    <group position={position} rotation={[tiltRad, 0, 0]}>
+      {/* Recessed precision bezel surround */}
+      <mesh position={[0, -0.004, 0]} receiveShadow>
+        <boxGeometry args={[w + 0.024, 0.014, d + 0.024]} />
+        <meshStandardMaterial color="#272623" roughness={0.58} metalness={0.22} />
+      </mesh>
+
+      {/* Dark internal light-chamber backing */}
+      <mesh position={[0, -0.006, 0]}>
+        <boxGeometry args={[w - 0.004, 0.006, d - 0.004]} />
+        <meshStandardMaterial color="#191614" roughness={0.92} />
+      </mesh>
+
+      {/* 5×5 Warm LED Emitter Array softly visible behind the frosted opal lens */}
+      <instancedMesh ref={ledMeshRef} args={[undefined, undefined, 25]}>
+        <cylinderGeometry args={[ledRadius, ledRadius, 0.005, 16]} />
+        <meshStandardMaterial
+          color={baseGlowHex}
+          emissive={baseGlowHex}
+          emissiveIntensity={2.0}
+          roughness={0.3}
+          toneMapped={false}
+        />
+      </instancedMesh>
+
+      {/* Frosted-Opal Diffuser Window sitting flush in bezel, softly revealing 5×5 warm LED glow */}
+      <mesh position={[0, 0.0034, 0]} receiveShadow>
+        <boxGeometry args={[w, 0.005, d]} />
+        <meshPhysicalMaterial
+          ref={diffuserMatRef}
+          color="#FFF3DF"
+          emissive={baseGlowHex}
+          emissiveIntensity={0.85}
+          roughness={0.42}
+          metalness={0.0}
+          transparent
+          opacity={0.72}
+          transmission={0.28}
+          clearcoat={0.25}
+          clearcoatRoughness={0.32}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+/** Machined knurled brass SMA bulkhead collar + stubby 915MHz rubber-ducky LoRa antenna */
+function LoraSmaAntenna({
+  position,
+}: {
+  position: [number, number, number];
+}) {
+  return (
+    <group position={position}>
+      {/* Recessed dark EPDM bulkhead sealing washer */}
+      <mesh position={[0, 0.004, 0]}>
+        <cylinderGeometry args={[0.048, 0.052, 0.008, 24]} />
+        <meshStandardMaterial color="#1D1F1E" roughness={0.82} />
+      </mesh>
+
+      {/* Machined Hex Brass SMA Bulkhead Locknut */}
+      <mesh position={[0, 0.018, 0]} castShadow>
+        <cylinderGeometry args={[0.044, 0.044, 0.022, 6]} />
+        <meshStandardMaterial color="#D4A84E" metalness={0.92} roughness={0.24} />
+      </mesh>
+
+      {/* Knurled Brass SMA Coupling Collar */}
+      <mesh position={[0, 0.048, 0]} castShadow>
+        <cylinderGeometry args={[0.041, 0.041, 0.038, 32]} />
+        <meshStandardMaterial color="#DFB664" metalness={0.94} roughness={0.28} />
+      </mesh>
+      {/* Fine collar groove rings */}
+      {[0.036, 0.06].map((ry, i) => (
+        <mesh key={i} position={[0, ry, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.0415, 0.0025, 8, 28]} />
+          <meshStandardMaterial color="#B98D3B" metalness={0.9} roughness={0.3} />
+        </mesh>
+      ))}
+
+      {/* Matte Black Elastomer Strain-Relief Boot with Flex Ribs */}
+      <mesh position={[0, 0.092, 0]} castShadow>
+        <cylinderGeometry args={[0.044, 0.046, 0.052, 24]} />
+        <meshStandardMaterial color="#1E201F" roughness={0.78} metalness={0.05} />
+      </mesh>
+      {[0.08, 0.094, 0.108].map((ry, i) => (
+        <mesh key={i} position={[0, ry, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.045, 0.0032, 8, 24]} />
+          <meshStandardMaterial color="#151716" roughness={0.85} />
+        </mesh>
+      ))}
+
+      {/* Tapered Stubby 915MHz Matte Black Rubber-Ducky Mast (~42mm tall) */}
+      <mesh position={[0, 0.295, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.029, 0.043, 0.36, 28]} />
+        <meshStandardMaterial color="#232524" roughness={0.68} metalness={0.06} />
+      </mesh>
+
+      {/* Vermilion 915MHz RF Band Accent Ring near Crown */}
+      <mesh position={[0, 0.445, 0]}>
+        <cylinderGeometry args={[0.0305, 0.031, 0.014, 28]} />
+        <meshStandardMaterial color="#FA511B" roughness={0.38} />
+      </mesh>
+
+      {/* Rounded Elastomer Tip Dome */}
+      <mesh position={[0, 0.475, 0]} castShadow>
+        <sphereGeometry args={[0.029, 24, 16]} />
+        <meshStandardMaterial color="#232524" roughness={0.66} metalness={0.06} />
       </mesh>
     </group>
   );
