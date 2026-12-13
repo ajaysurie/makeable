@@ -15,6 +15,10 @@ import {
   type RefinementPrompt,
 } from "@/lib/hardware/ideationEngine";
 import type { ByokSettings, MaterialId } from "@/types/hardware";
+import {
+  callLocalSubCli,
+  isLocalhostRequest,
+} from "@/lib/llm/localSubCli";
 
 interface IdeateRequestBody {
   input?: Partial<IdeationInput>;
@@ -24,7 +28,13 @@ interface IdeateRequestBody {
   ollamaModel?: string;
 }
 
-type ResolvedProvider = "openai" | "anthropic" | "gemini" | "ollama";
+type ResolvedProvider =
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "ollama"
+  | "claude-cli"
+  | "codex-cli";
 
 const VALID_ARCHETYPES = new Set<FormArchetypeId>(
   FORM_ARCHETYPE_OPTIONS.map((a) => a.id)
@@ -41,9 +51,14 @@ function resolveProviderAndKey(
   requestedProvider: ByokSettings["provider"] | undefined,
   suppliedKey: string | undefined,
   ollamaUrl?: string,
-  ollamaModel?: string
+  ollamaModel?: string,
+  allowLocalCli = false
 ): { provider: ResolvedProvider; apiKey: string; baseUrl?: string; model?: string } | null {
   const cleanKey = suppliedKey?.trim() ?? "";
+
+  if (requestedProvider === "claude-cli" || requestedProvider === "codex-cli") {
+    return allowLocalCli ? { provider: requestedProvider, apiKey: "local-cli" } : null;
+  }
 
   if (requestedProvider === "ollama") {
     return {
@@ -87,6 +102,9 @@ function resolveProviderAndKey(
       baseUrl: (process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
       model: process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
     };
+  }
+  if (allowLocalCli && process.env.DETENT_USE_LOCAL_SUB === "1") {
+    return { provider: "claude-cli", apiKey: "local-cli" };
   }
   return null;
 }
@@ -236,6 +254,10 @@ async function callUpstreamLlm(
   userPrompt: string,
   options?: { baseUrl?: string; model?: string }
 ): Promise<string> {
+  if (provider === "claude-cli" || provider === "codex-cli") {
+    return callLocalSubCli(provider, systemPrompt, userPrompt);
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), provider === "ollama" ? 45000 : 18000);
 
@@ -568,7 +590,8 @@ export async function POST(request: Request) {
     body.provider,
     body.apiKey,
     body.ollamaUrl,
-    body.ollamaModel
+    body.ollamaModel,
+    isLocalhostRequest(request)
   );
 
   if (!auth) {

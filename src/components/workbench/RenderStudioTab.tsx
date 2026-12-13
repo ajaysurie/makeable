@@ -70,9 +70,10 @@ const ASPECTS: Array<{
 
 const PROVIDERS: Array<{ id: ByokSettings["provider"]; label: string }> = [
   { id: "auto", label: "Auto" },
-  { id: "ollama", label: "Ollama" },
+  { id: "claude-cli", label: "Claude Sub" },
+  { id: "codex-cli", label: "Codex Sub" },
   { id: "openai", label: "OpenAI" },
-  { id: "anthropic", label: "Claude" },
+  { id: "anthropic", label: "Anthropic" },
   { id: "gemini", label: "Gemini" },
 ];
 
@@ -373,7 +374,7 @@ export function RenderStudioTab({
           <div className="border-t border-[rgba(35,36,33,0.09)] px-3 py-3 flex flex-col gap-2.5 bg-[#fcfbf8]">
             <div>
               <label className="engraved-label block mb-1">Provider</label>
-              <div className="grid grid-cols-5 gap-1">
+              <div className="grid grid-cols-3 gap-1">
                 {PROVIDERS.map((p) => {
                   const active = byok.provider === p.id;
                   return (
@@ -394,7 +395,17 @@ export function RenderStudioTab({
               </div>
             </div>
 
-            {byok.provider === "ollama" ? (
+            {byok.provider === "claude-cli" || byok.provider === "codex-cli" ? (
+              <div className="rounded-lg border border-[#347252]/25 bg-[#347252]/8 px-2.5 py-2 text-[10.5px] leading-snug text-[#225138]">
+                <span className="font-semibold">Localhost Subscription Bridge:</span>{" "}
+                Uses your locally signed-in{" "}
+                <span className="mono-num">
+                  {byok.provider === "claude-cli" ? "claude -p" : "codex exec"}
+                </span>{" "}
+                CLI with zero API key. Automatically disabled outside{" "}
+                <span className="mono-num">localhost</span>.
+              </div>
+            ) : byok.provider === "ollama" ? (
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
                   <label className="engraved-label block mb-1">Ollama URL</label>

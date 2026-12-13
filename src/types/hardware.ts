@@ -183,7 +183,15 @@ export interface DeviceDesign {
   printGramsEst: number;
   honestLimits: string[];
   kidSafe?: boolean;
-  synthesizedBy?: "preset" | "local" | "openai" | "anthropic" | "gemini" | "ollama";
+  synthesizedBy?:
+    | "preset"
+    | "local"
+    | "openai"
+    | "anthropic"
+    | "gemini"
+    | "ollama"
+    | "claude-cli"
+    | "codex-cli";
   productBrief?: ProductBrief;
   features?: DistinctiveHardwareFeatures;
 }
@@ -272,7 +280,14 @@ export interface RenderStudioSettings {
 }
 
 export interface ByokSettings {
-  provider: "auto" | "ollama" | "openai" | "anthropic" | "gemini";
+  provider:
+    | "auto"
+    | "claude-cli"
+    | "codex-cli"
+    | "ollama"
+    | "openai"
+    | "anthropic"
+    | "gemini";
   apiKey: string;
   ollamaUrl?: string;
   ollamaModel?: string;
