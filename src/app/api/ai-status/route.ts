@@ -1,30 +1,13 @@
 import { NextResponse } from "next/server";
-import { getModelChain, type FrontierProvider } from "@/lib/llm/frontierClient";
+import { getModelChain, resolveProviderAndKey } from "@/lib/llm/frontierClient";
 import { isLocalhostRequest } from "@/lib/llm/localSubCli";
 import { peekServerAiRateLimit } from "@/lib/llm/rateLimit";
 
-function detectServerProvider(): {
-  provider: FrontierProvider;
-  isServerFunded: boolean;
-} | null {
-  if (process.env.OPENAI_API_KEY?.trim()) {
-    return { provider: "openai", isServerFunded: true };
-  }
-  if (process.env.ANTHROPIC_API_KEY?.trim()) {
-    return { provider: "anthropic", isServerFunded: true };
-  }
-  if (process.env.GEMINI_API_KEY?.trim()) {
-    return { provider: "gemini", isServerFunded: true };
-  }
-  if (process.env.OLLAMA_BASE_URL?.trim() || process.env.OLLAMA_MODEL?.trim()) {
-    return { provider: "ollama", isServerFunded: false };
-  }
-  return null;
-}
-
 export async function GET(request: Request) {
   const localReq = isLocalhostRequest(request);
-  const detected = detectServerProvider();
+  const detected = resolveProviderAndKey("auto", undefined, {
+    allowLocalCli: false,
+  });
 
   const rl = await peekServerAiRateLimit(request, {
     isServerFunded: Boolean(detected?.isServerFunded),
@@ -32,7 +15,7 @@ export async function GET(request: Request) {
     scope: "ai",
   });
 
-  const model = detected ? getModelChain(detected.provider)[0] ?? null : null;
+  const model = detected ? getModelChain(detected.provider, detected.model)[0] ?? null : null;
 
   return NextResponse.json(
     {

@@ -4,6 +4,10 @@ import type {
   DeviceDesign,
   RenderStudioSettings,
 } from "@/types/hardware";
+import {
+  getImageModelChain,
+  resolveProviderAndKey,
+} from "@/lib/llm/frontierClient";
 import { isLocalhostRequest } from "@/lib/llm/localSubCli";
 import { checkServerAiRateLimit } from "@/lib/llm/rateLimit";
 
@@ -19,7 +23,8 @@ const FINISH_DESCRIPTION: Record<DeviceDesign["finish"], string> = {
   ceramic: "warm matte off-white bead-blasted ceramic shell",
   aluminum: "precision CNC-machined bead-blasted silver anodized aluminum housing",
   pla: "fine matte chalk-white 3D-printed architectural PLA enclosure",
-  polycarbonate: "frosted smoke-translucent polycarbonate shell subtly revealing dark matte PCB and brass heat-set inserts inside",
+  polycarbonate:
+    "frosted smoke-translucent polycarbonate shell subtly revealing dark matte PCB and brass heat-set inserts inside",
   walnut: "hand-oiled dark American walnut wood enclosure with crisp chamfered edges",
 };
 
@@ -34,22 +39,9 @@ const TREATMENT_SCENE: Record<RenderStudioSettings["treatment"], string> = {
     "isometric exploded hardware studio photography showing top bezel, PCB assembly, battery, and bottom shell floating neatly apart",
 };
 
-function resolveOpenAiKey(
-  provider: ByokSettings["provider"] | undefined,
-  apiKey: string | undefined
-): { key: string; isServerFunded: boolean } | null {
-  const cleanKey = apiKey?.trim() ?? "";
-  if (provider && provider !== "auto" && provider !== "openai") {
-    return null;
-  }
-  if (cleanKey && !cleanKey.startsWith("sk-ant-") && !cleanKey.startsWith("AIza")) {
-    return { key: cleanKey, isServerFunded: false };
-  }
-  const envKey = process.env.OPENAI_API_KEY?.trim();
-  return envKey ? { key: envKey, isServerFunded: true } : null;
-}
-
-function mapSize(aspect: RenderStudioSettings["aspect"]): "1024x1024" | "1024x1536" | "1536x1024" {
+function mapSize(
+  aspect: RenderStudioSettings["aspect"]
+): "1024x1024" | "1024x1536" | "1536x1024" {
   if (aspect === "4:5") return "1024x1536";
   if (aspect === "16:9") return "1536x1024";
   return "1024x1024";
@@ -108,6 +100,212 @@ function buildRenderPrompt(
   ].join(" ");
 }
 
+function extractGatewayImageUrl(data: Record<string, unknown>): string | null {
+  // Format 1: OpenAI /images/generations -> { data: [{ b64_json | url }] }
+  if (Array.isArray(data.data)) {
+    const first = data.data[0] as { b64_json?: string; url?: string } | undefined;
+    if (first?.b64_json) return `data:image/png;base64,${first.b64_json}`;
+    if (first?.url) return first.url;
+  }
+
+  // Format 2: Vercel AI Gateway / OpenRouter multimodal chat completions -> choices[0].message.images[]
+  if (Array.isArray(data.choices)) {
+    const msg = (data.choices[0] as { message?: Record<string, unknown> } | undefined)?.message;
+    if (msg && Array.isArray(msg.images)) {
+      for (const img of msg.images as Array<Record<string, unknown>>) {
+        const imageUrlObj = img?.image_url as { url?: string } | undefined;
+        if (typeof imageUrlObj?.url === "string" && imageUrlObj.url.length > 0) {
+          return imageUrlObj.url;
+        }
+        if (typeof img?.url === "string" && img.url.length > 0) {
+          return img.url;
+        }
+        if (typeof img?.b64_json === "string" && img.b64_json.length > 0) {
+          return `data:image/png;base64,${img.b64_json}`;
+        }
+      }
+    }
+    if (msg && Array.isArray(msg.content)) {
+      for (const part of msg.content as Array<Record<string, unknown>>) {
+        const imageUrlObj = part?.image_url as { url?: string } | undefined;
+        if (typeof imageUrlObj?.url === "string" && imageUrlObj.url.length > 0) {
+          return imageUrlObj.url;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+async function generateViaGatewayOrOpenRouter(
+  provider: "gateway" | "openrouter",
+  apiKey: string,
+  prompt: string,
+  aspect: RenderStudioSettings["aspect"],
+  signal: AbortSignal
+): Promise<{ imageUrl: string; modelUsed: string } | null> {
+  const baseUrl =
+    provider === "gateway"
+      ? (
+          process.env.AI_GATEWAY_BASE_URL?.trim() || "https://ai-gateway.vercel.sh/v1"
+        ).replace(/\/$/, "")
+      : (
+          process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1"
+        ).replace(/\/$/, "");
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (provider === "openrouter") {
+    headers["HTTP-Referer"] = "https://makeable.ajaysurie.com";
+    headers["X-Title"] = "Makeable";
+  }
+
+  const models = getImageModelChain(provider);
+  for (const model of models) {
+    try {
+      const isDedicatedImageEndpoint =
+        provider === "gateway" &&
+        (/^openai\/gpt-image|^openai\/dall-e|^bfl\/|^black-forest-labs\//i.test(model));
+
+      const res = isDedicatedImageEndpoint
+        ? await fetch(`${baseUrl}/images/generations`, {
+            method: "POST",
+            headers,
+            signal,
+            body: JSON.stringify({
+              model,
+              prompt,
+              size: mapSize(aspect),
+            }),
+          })
+        : await fetch(`${baseUrl}/chat/completions`, {
+            method: "POST",
+            headers,
+            signal,
+            body: JSON.stringify({
+              model,
+              modalities: ["image", "text"],
+              messages: [{ role: "user", content: prompt }],
+            }),
+          });
+
+      if (!res.ok) continue;
+      const data = (await res.json()) as Record<string, unknown>;
+      const imageUrl = extractGatewayImageUrl(data);
+      if (imageUrl) {
+        return { imageUrl, modelUsed: model };
+      }
+    } catch {
+      // Try next fallback model
+    }
+  }
+  return null;
+}
+
+async function generateViaGemini(
+  apiKey: string,
+  prompt: string,
+  signal: AbortSignal
+): Promise<{ imageUrl: string; modelUsed: string } | null> {
+  const gemBase = (
+    process.env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com"
+  ).replace(/\/$/, "");
+
+  const models = getImageModelChain("gemini");
+  for (const model of models) {
+    try {
+      const url = `${gemBase}/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["TEXT", "IMAGE"],
+          },
+        }),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{
+              inlineData?: { mimeType?: string; data?: string };
+              inline_data?: { mime_type?: string; data?: string };
+            }>;
+          };
+        }>;
+      };
+      const parts = data.candidates?.[0]?.content?.parts ?? [];
+      for (const part of parts) {
+        const inline = part.inlineData ?? part.inline_data;
+        const b64 = inline?.data;
+        if (b64) {
+          const mime =
+            part.inlineData?.mimeType ?? part.inline_data?.mime_type ?? "image/png";
+          return { imageUrl: `data:${mime};base64,${b64}`, modelUsed: model };
+        }
+      }
+    } catch {
+      // Try next Gemini image model
+    }
+  }
+  return null;
+}
+
+async function generateViaOpenAi(
+  apiKey: string,
+  prompt: string,
+  aspect: RenderStudioSettings["aspect"],
+  signal: AbortSignal
+): Promise<{ imageUrl: string; modelUsed: string } | null> {
+  const baseUrl = (
+    process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1"
+  ).replace(/\/$/, "");
+
+  const models = getImageModelChain("openai");
+  for (const model of models) {
+    try {
+      const isDalle = model.startsWith("dall-e");
+      const size = isDalle
+        ? aspect === "4:5"
+          ? "1024x1792"
+          : aspect === "16:9"
+          ? "1792x1024"
+          : "1024x1024"
+        : mapSize(aspect);
+
+      const res = await fetch(`${baseUrl}/images/generations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal,
+        body: JSON.stringify(
+          isDalle
+            ? { model, prompt, size, response_format: "b64_json" }
+            : { model, prompt, size, quality: "medium" }
+        ),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as Record<string, unknown>;
+      const imageUrl = extractGatewayImageUrl(data);
+      if (imageUrl) {
+        return { imageUrl, modelUsed: model };
+      }
+    } catch {
+      // Try next fallback model
+    }
+  }
+  return null;
+}
+
 export async function POST(request: Request) {
   let body: RenderConceptBody = {};
   try {
@@ -116,13 +314,22 @@ export async function POST(request: Request) {
     body = {};
   }
 
-  const auth = resolveOpenAiKey(body.provider, body.apiKey);
-  if (!auth) {
+  const auth = resolveProviderAndKey(body.provider, body.apiKey, {
+    allowLocalCli: false,
+  });
+  const imageCapable =
+    auth &&
+    (auth.provider === "gateway" ||
+      auth.provider === "openrouter" ||
+      auth.provider === "gemini" ||
+      auth.provider === "openai");
+
+  if (!imageCapable) {
     return NextResponse.json({
       available: false,
       isConceptArt: true,
       message:
-        "No image API key configured — use high-res 2x WebGL Studio Capture directly.",
+        "No image-capable AI key configured — use high-res 2x WebGL Studio Capture directly, or add an AI Gateway / Gemini / OpenAI key.",
     });
   }
 
@@ -136,12 +343,12 @@ export async function POST(request: Request) {
       available: false,
       isConceptArt: true,
       rateLimited: true,
+      remaining: 0,
+      limit: rl.limit,
       message:
-        "Daily free AI render limit reached — use high-res 2x WebGL Studio Capture or add your own OpenAI key in Studio.",
+        "Daily free AI limit reached — use high-res 2x WebGL Studio Capture or add your own API key in the top bar.",
     });
   }
-
-  const openAiKey = auth.key;
 
   if (!body.design) {
     return NextResponse.json(
@@ -159,103 +366,49 @@ export async function POST(request: Request) {
   const prompt = buildRenderPrompt(body.design, treatment);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 35000);
+  const timeout = setTimeout(() => controller.abort(), 40000);
 
   try {
-    const res = await fetch("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${openAiKey}`,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: "gpt-image-1",
+    let result: { imageUrl: string; modelUsed: string } | null = null;
+    if (auth.provider === "gateway" || auth.provider === "openrouter") {
+      result = await generateViaGatewayOrOpenRouter(
+        auth.provider,
+        auth.apiKey,
         prompt,
-        size: mapSize(aspect),
-        quality: "medium",
-      }),
-    });
-
-    if (!res.ok) {
-      // Fallback to dall-e-3 if gpt-image-1 is not enabled on the user's key
-      const fallbackSize =
-        aspect === "4:5"
-          ? "1024x1792"
-          : aspect === "16:9"
-          ? "1792x1024"
-          : "1024x1024";
-
-      const fallbackRes = await fetch("https://api.openai.com/v1/images/generations", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openAiKey}`,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: "dall-e-3",
-          prompt,
-          size: fallbackSize,
-          response_format: "b64_json",
-        }),
-      });
-
-      if (!fallbackRes.ok) {
-        return NextResponse.json({
-          available: false,
-          isConceptArt: true,
-          message: `OpenAI image generation returned HTTP ${fallbackRes.status} — use 2x WebGL Studio Capture instead.`,
-        });
-      }
-
-      const fbData = (await fallbackRes.json()) as {
-        data?: Array<{ b64_json?: string; url?: string }>;
-      };
-      const first = fbData.data?.[0];
-      const imageUrl = first?.b64_json
-        ? `data:image/png;base64,${first.b64_json}`
-        : first?.url;
-
-      if (!imageUrl) {
-        return NextResponse.json({
-          available: false,
-          isConceptArt: true,
-          message: "Image provider returned an empty image — use 2x WebGL Studio Capture directly.",
-        });
-      }
-
-      return NextResponse.json({
-        available: true,
-        isConceptArt: true,
-        imageUrl,
-        promptUsed: prompt,
-        note: "Concept art render (not a CAD-exact engineering drawing).",
-      });
+        aspect,
+        controller.signal
+      );
+    } else if (auth.provider === "gemini") {
+      result = await generateViaGemini(auth.apiKey, prompt, controller.signal);
+    } else if (auth.provider === "openai") {
+      result = await generateViaOpenAi(
+        auth.apiKey,
+        prompt,
+        aspect,
+        controller.signal
+      );
     }
 
-    const data = (await res.json()) as {
-      data?: Array<{ b64_json?: string; url?: string }>;
-    };
-    const first = data.data?.[0];
-    const imageUrl = first?.b64_json
-      ? `data:image/png;base64,${first.b64_json}`
-      : first?.url;
-
-    if (!imageUrl) {
+    if (!result) {
       return NextResponse.json({
         available: false,
         isConceptArt: true,
-        message: "No image returned — use high-res 2x WebGL Studio Capture directly.",
+        remaining: rl.remaining,
+        limit: rl.limit,
+        message:
+          "Image generation did not return an image on this key — use high-res 2x WebGL Studio Capture directly.",
       });
     }
 
     return NextResponse.json({
       available: true,
       isConceptArt: true,
-      imageUrl,
+      imageUrl: result.imageUrl,
+      modelUsed: result.modelUsed,
+      remaining: rl.remaining,
+      limit: rl.limit,
       promptUsed: prompt,
-      note: "Concept art render (labeled illustrative — use 3D CAD export for fabrication).",
+      note: `Concept art render via ${result.modelUsed} (illustrative — use 3D CAD export for fabrication).`,
     });
   } catch (err) {
     const reason = err instanceof Error ? err.message : "Image request failed";

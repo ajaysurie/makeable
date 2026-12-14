@@ -19,7 +19,11 @@ import type {
   VibeDialState,
 } from "@/types/hardware";
 import { isLocalhostRequest } from "@/lib/llm/localSubCli";
-import { callFrontierJsonLlm } from "@/lib/llm/frontierClient";
+import {
+  callFrontierJsonLlm,
+  resolveProviderAndKey,
+  type FrontierProvider,
+} from "@/lib/llm/frontierClient";
 import { checkServerAiRateLimit } from "@/lib/llm/rateLimit";
 
 interface SynthesizeRequestBody {
@@ -32,13 +36,7 @@ interface SynthesizeRequestBody {
   ollamaModel?: string;
 }
 
-type ResolvedProvider =
-  | "openai"
-  | "anthropic"
-  | "gemini"
-  | "ollama"
-  | "claude-cli"
-  | "codex-cli";
+type ResolvedProvider = FrontierProvider;
 
 const VALID_FORMS = new Set<FormFactorId>([
   "lantern",
@@ -81,100 +79,6 @@ const VALID_FILAMENTS = new Set<DeviceDesign["printFilament"]>([
   "PETG",
   "PETG + TPU Bumper",
 ]);
-
-function resolveProviderAndKey(
-  requestedProvider: ByokSettings["provider"] | undefined,
-  suppliedKey: string | undefined,
-  ollamaUrl?: string,
-  ollamaModel?: string,
-  allowLocalCli = false
-): {
-  provider: ResolvedProvider;
-  apiKey: string;
-  isServerFunded: boolean;
-  baseUrl?: string;
-  model?: string;
-} | null {
-  const cleanKey = suppliedKey?.trim() ?? "";
-
-  if (requestedProvider === "claude-cli" || requestedProvider === "codex-cli") {
-    return allowLocalCli
-      ? { provider: requestedProvider, apiKey: "local-cli", isServerFunded: false }
-      : null;
-  }
-
-  if (requestedProvider === "ollama") {
-    return {
-      provider: "ollama",
-      apiKey: cleanKey || "ollama",
-      isServerFunded: false,
-      baseUrl: (ollamaUrl?.trim() || process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
-      model: ollamaModel?.trim() || process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
-    };
-  }
-
-  if (requestedProvider && requestedProvider !== "auto") {
-    const envKey =
-      requestedProvider === "openai"
-        ? process.env.OPENAI_API_KEY
-        : requestedProvider === "anthropic"
-        ? process.env.ANTHROPIC_API_KEY
-        : process.env.GEMINI_API_KEY;
-    const key = cleanKey || envKey?.trim() || "";
-    return key
-      ? { provider: requestedProvider, apiKey: key, isServerFunded: !cleanKey }
-      : null;
-  }
-
-  if (cleanKey) {
-    if (cleanKey.startsWith("sk-ant-")) {
-      return { provider: "anthropic", apiKey: cleanKey, isServerFunded: false };
-    }
-    if (cleanKey.startsWith("AIza")) {
-      return { provider: "gemini", apiKey: cleanKey, isServerFunded: false };
-    }
-    return { provider: "openai", apiKey: cleanKey, isServerFunded: false };
-  }
-
-  if (process.env.OPENAI_API_KEY?.trim()) {
-    return {
-      provider: "openai",
-      apiKey: process.env.OPENAI_API_KEY.trim(),
-      isServerFunded: true,
-    };
-  }
-  if (process.env.ANTHROPIC_API_KEY?.trim()) {
-    return {
-      provider: "anthropic",
-      apiKey: process.env.ANTHROPIC_API_KEY.trim(),
-      isServerFunded: true,
-    };
-  }
-  if (process.env.GEMINI_API_KEY?.trim()) {
-    return {
-      provider: "gemini",
-      apiKey: process.env.GEMINI_API_KEY.trim(),
-      isServerFunded: true,
-    };
-  }
-  if (process.env.OLLAMA_BASE_URL?.trim() || process.env.OLLAMA_MODEL?.trim()) {
-    return {
-      provider: "ollama",
-      apiKey: "ollama",
-      isServerFunded: false,
-      baseUrl: (process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1").replace(/\/$/, ""),
-      model: process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
-    };
-  }
-  if (
-    allowLocalCli &&
-    (process.env.MAKEABLE_USE_LOCAL_SUB === "1" || process.env.DETENT_USE_LOCAL_SUB === "1")
-  ) {
-    return { provider: "claude-cli", apiKey: "local-cli", isServerFunded: false };
-  }
-
-  return null;
-}
 
 function buildCatalogPromptSummary(): string {
   return CATALOG_COMPONENTS.map(
@@ -792,13 +696,11 @@ export async function POST(request: Request) {
   );
 
   const localReq = isLocalhostRequest(request);
-  const auth = resolveProviderAndKey(
-    body.provider,
-    body.apiKey,
-    body.ollamaUrl,
-    body.ollamaModel,
-    localReq
-  );
+  const auth = resolveProviderAndKey(body.provider, body.apiKey, {
+    ollamaUrl: body.ollamaUrl,
+    ollamaModel: body.ollamaModel,
+    allowLocalCli: localReq,
+  });
   if (!auth) {
     return NextResponse.json({
       design: localFallback,

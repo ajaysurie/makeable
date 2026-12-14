@@ -61,6 +61,16 @@ async function main() {
   }
 
   // 4. Frontier model chains & server rate limiter
+  assert.deepEqual(getModelChain("gateway"), [
+    "google/gemini-4-hydrogen",
+    "google/gemini-3.8-flash",
+    "openai/gpt-6.3-astra",
+  ]);
+  assert.deepEqual(getModelChain("openrouter"), [
+    "google/gemini-3.8-flash",
+    "google/gemini-2.5-flash",
+    "openai/gpt-5",
+  ]);
   assert.deepEqual(getModelChain("openai"), ["gpt-6.3-astra", "gpt-6.2-sol"]);
   assert.deepEqual(getModelChain("anthropic"), ["claude-sonnet-5-5", "claude-opus-5-5"]);
   assert.deepEqual(getModelChain("gemini"), ["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"]);

@@ -244,6 +244,8 @@ export interface DeviceDesign {
   synthesizedBy?:
     | "preset"
     | "local"
+    | "gateway"
+    | "openrouter"
     | "openai"
     | "anthropic"
     | "gemini"
@@ -370,6 +372,8 @@ export interface RenderStudioSettings {
 export interface ByokSettings {
   provider:
     | "auto"
+    | "gateway"
+    | "openrouter"
     | "claude-cli"
     | "codex-cli"
     | "ollama"

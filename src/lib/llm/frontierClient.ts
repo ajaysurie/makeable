@@ -1,6 +1,9 @@
 import { callLocalSubCli } from "@/lib/llm/localSubCli";
+import type { ByokSettings } from "@/types/hardware";
 
 export type FrontierProvider =
+  | "gateway"
+  | "openrouter"
   | "openai"
   | "anthropic"
   | "gemini"
@@ -20,11 +23,36 @@ export interface FrontierCallResult {
   modelUsed: string;
 }
 
+export interface ResolvedProviderAuth {
+  provider: FrontierProvider;
+  apiKey: string;
+  isServerFunded: boolean;
+  baseUrl?: string;
+  model?: string;
+}
+
 export const FRONTIER_MODEL_DEFAULTS = {
+  gateway: [
+    "google/gemini-4-hydrogen",
+    "google/gemini-3.8-flash",
+    "openai/gpt-6.3-astra",
+  ] as const,
+  openrouter: [
+    "google/gemini-3.8-flash",
+    "google/gemini-2.5-flash",
+    "openai/gpt-5",
+  ] as const,
   openai: ["gpt-6.3-astra", "gpt-6.2-sol"] as const,
   anthropic: ["claude-sonnet-5-5", "claude-opus-5-5"] as const,
   gemini: ["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"] as const,
   ollama: ["qwen2.5:1.5b"] as const,
+};
+
+export const IMAGE_MODEL_DEFAULTS = {
+  gateway: ["google/gemini-3.1-flash-image", "openai/gpt-image-1"] as const,
+  openrouter: ["google/gemini-3.1-flash-image", "openai/gpt-image-1"] as const,
+  gemini: ["gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-2.0-flash"] as const,
+  openai: ["gpt-image-1", "dall-e-3"] as const,
 };
 
 function dedupeModels(candidates: Array<string | undefined>): string[] {
@@ -43,6 +71,20 @@ export function getModelChain(
   provider: FrontierProvider,
   explicitModel?: string
 ): string[] {
+  if (provider === "gateway") {
+    return dedupeModels([
+      explicitModel,
+      process.env.AI_GATEWAY_MODEL,
+      ...FRONTIER_MODEL_DEFAULTS.gateway,
+    ]);
+  }
+  if (provider === "openrouter") {
+    return dedupeModels([
+      explicitModel,
+      process.env.OPENROUTER_MODEL,
+      ...FRONTIER_MODEL_DEFAULTS.openrouter,
+    ]);
+  }
   if (provider === "openai") {
     return dedupeModels([
       explicitModel,
@@ -74,10 +116,168 @@ export function getModelChain(
   return [provider];
 }
 
+export function getImageModelChain(
+  provider: "gateway" | "openrouter" | "gemini" | "openai",
+  explicitModel?: string
+): string[] {
+  if (provider === "gateway") {
+    return dedupeModels([
+      explicitModel,
+      process.env.AI_GATEWAY_IMAGE_MODEL,
+      ...IMAGE_MODEL_DEFAULTS.gateway,
+    ]);
+  }
+  if (provider === "openrouter") {
+    return dedupeModels([
+      explicitModel,
+      process.env.OPENROUTER_IMAGE_MODEL,
+      ...IMAGE_MODEL_DEFAULTS.openrouter,
+    ]);
+  }
+  if (provider === "gemini") {
+    return dedupeModels([
+      explicitModel,
+      process.env.GEMINI_IMAGE_MODEL,
+      ...IMAGE_MODEL_DEFAULTS.gemini,
+    ]);
+  }
+  return dedupeModels([
+    explicitModel,
+    process.env.OPENAI_IMAGE_MODEL,
+    ...IMAGE_MODEL_DEFAULTS.openai,
+  ]);
+}
+
+export function resolveProviderAndKey(
+  requestedProvider: ByokSettings["provider"] | undefined,
+  suppliedKey: string | undefined,
+  options?: {
+    ollamaUrl?: string;
+    ollamaModel?: string;
+    allowLocalCli?: boolean;
+  }
+): ResolvedProviderAuth | null {
+  const cleanKey = suppliedKey?.trim() ?? "";
+  const allowLocalCli = Boolean(options?.allowLocalCli);
+
+  if (requestedProvider === "claude-cli" || requestedProvider === "codex-cli") {
+    return allowLocalCli
+      ? { provider: requestedProvider, apiKey: "local-cli", isServerFunded: false }
+      : null;
+  }
+
+  if (requestedProvider === "ollama") {
+    return {
+      provider: "ollama",
+      apiKey: cleanKey || "ollama",
+      isServerFunded: false,
+      baseUrl: (
+        options?.ollamaUrl?.trim() ||
+        process.env.OLLAMA_BASE_URL?.trim() ||
+        "http://127.0.0.1:11434/v1"
+      ).replace(/\/$/, ""),
+      model:
+        options?.ollamaModel?.trim() ||
+        process.env.OLLAMA_MODEL?.trim() ||
+        "qwen2.5:1.5b",
+    };
+  }
+
+  if (requestedProvider && requestedProvider !== "auto") {
+    const envKey =
+      requestedProvider === "gateway"
+        ? process.env.AI_GATEWAY_API_KEY
+        : requestedProvider === "openrouter"
+        ? process.env.OPENROUTER_API_KEY
+        : requestedProvider === "openai"
+        ? process.env.OPENAI_API_KEY
+        : requestedProvider === "anthropic"
+        ? process.env.ANTHROPIC_API_KEY
+        : process.env.GEMINI_API_KEY;
+    const key = cleanKey || envKey?.trim() || "";
+    return key
+      ? { provider: requestedProvider, apiKey: key, isServerFunded: !cleanKey }
+      : null;
+  }
+
+  // Auto-detect BYOK key prefix
+  if (cleanKey) {
+    if (cleanKey.startsWith("vck_")) {
+      return { provider: "gateway", apiKey: cleanKey, isServerFunded: false };
+    }
+    if (cleanKey.startsWith("sk-or-")) {
+      return { provider: "openrouter", apiKey: cleanKey, isServerFunded: false };
+    }
+    if (cleanKey.startsWith("sk-ant-")) {
+      return { provider: "anthropic", apiKey: cleanKey, isServerFunded: false };
+    }
+    if (cleanKey.startsWith("AIza")) {
+      return { provider: "gemini", apiKey: cleanKey, isServerFunded: false };
+    }
+    return { provider: "openai", apiKey: cleanKey, isServerFunded: false };
+  }
+
+  // Server-funded env var resolution (prefer unified gateways, then Gemini, OpenAI, Anthropic)
+  if (process.env.AI_GATEWAY_API_KEY?.trim()) {
+    return {
+      provider: "gateway",
+      apiKey: process.env.AI_GATEWAY_API_KEY.trim(),
+      isServerFunded: true,
+    };
+  }
+  if (process.env.OPENROUTER_API_KEY?.trim()) {
+    return {
+      provider: "openrouter",
+      apiKey: process.env.OPENROUTER_API_KEY.trim(),
+      isServerFunded: true,
+    };
+  }
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    return {
+      provider: "gemini",
+      apiKey: process.env.GEMINI_API_KEY.trim(),
+      isServerFunded: true,
+    };
+  }
+  if (process.env.OPENAI_API_KEY?.trim()) {
+    return {
+      provider: "openai",
+      apiKey: process.env.OPENAI_API_KEY.trim(),
+      isServerFunded: true,
+    };
+  }
+  if (process.env.ANTHROPIC_API_KEY?.trim()) {
+    return {
+      provider: "anthropic",
+      apiKey: process.env.ANTHROPIC_API_KEY.trim(),
+      isServerFunded: true,
+    };
+  }
+  if (process.env.OLLAMA_BASE_URL?.trim() || process.env.OLLAMA_MODEL?.trim()) {
+    return {
+      provider: "ollama",
+      apiKey: "ollama",
+      isServerFunded: false,
+      baseUrl: (
+        process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434/v1"
+      ).replace(/\/$/, ""),
+      model: process.env.OLLAMA_MODEL?.trim() || "qwen2.5:1.5b",
+    };
+  }
+  if (
+    allowLocalCli &&
+    (process.env.MAKEABLE_USE_LOCAL_SUB === "1" ||
+      process.env.DETENT_USE_LOCAL_SUB === "1")
+  ) {
+    return { provider: "claude-cli", apiKey: "local-cli", isServerFunded: false };
+  }
+  return null;
+}
+
 function isRetryableModelMismatch(status: number, bodyText: string): boolean {
   if (status === 404) return true;
   if (status === 400 || status === 403) {
-    return /model|not_found|does not exist|unsupported|not available|permission/i.test(
+    return /model|not_found|does not exist|unsupported|not available|permission|invalid_model/i.test(
       bodyText
     );
   }
@@ -110,14 +310,28 @@ export async function callFrontierJsonLlm(
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      if (provider === "openai" || provider === "ollama") {
+      if (
+        provider === "gateway" ||
+        provider === "openrouter" ||
+        provider === "openai" ||
+        provider === "ollama"
+      ) {
         const baseUrl =
-          provider === "ollama"
+          provider === "gateway"
+            ? (
+                process.env.AI_GATEWAY_BASE_URL?.trim() ||
+                "https://ai-gateway.vercel.sh/v1"
+              ).replace(/\/$/, "")
+            : provider === "openrouter"
+            ? (
+                process.env.OPENROUTER_BASE_URL?.trim() ||
+                "https://openrouter.ai/api/v1"
+              ).replace(/\/$/, "")
+            : provider === "ollama"
             ? (options?.baseUrl || "http://127.0.0.1:11434/v1").replace(/\/$/, "")
-            : (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
-                /\/$/,
-                ""
-              );
+            : (
+                process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1"
+              ).replace(/\/$/, "");
 
         const payload: Record<string, unknown> = {
           model,
@@ -129,17 +343,26 @@ export async function callFrontierJsonLlm(
         };
         if (provider === "ollama") {
           payload.temperature = temperature;
+        } else if (provider === "gateway" || provider === "openrouter") {
+          payload.max_tokens = maxTokens;
+          payload.temperature = temperature;
         } else {
           // Modern frontier OpenAI models use max_completion_tokens; omit temperature for reasoning-safe compatibility
           payload.max_completion_tokens = maxTokens;
         }
 
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        };
+        if (provider === "openrouter") {
+          headers["HTTP-Referer"] = "https://makeable.ajaysurie.com";
+          headers["X-Title"] = "Makeable";
+        }
+
         const res = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
-          },
+          headers,
           signal: controller.signal,
           body: JSON.stringify(payload),
         });

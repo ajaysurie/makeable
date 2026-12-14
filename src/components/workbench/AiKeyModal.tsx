@@ -42,6 +42,12 @@ export function detectByokSummary(byok: ByokSettings): {
   if (!trimmed) {
     return { active: false, providerLabel: "None", modelHint: "" };
   }
+  if (byok.provider === "gateway" || (byok.provider === "auto" && trimmed.startsWith("vck_"))) {
+    return { active: true, providerLabel: "AI Gateway", modelHint: "google/gemini-4-hydrogen" };
+  }
+  if (byok.provider === "openrouter" || (byok.provider === "auto" && trimmed.startsWith("sk-or-"))) {
+    return { active: true, providerLabel: "OpenRouter", modelHint: "google/gemini-3.8-flash" };
+  }
   if (byok.provider === "anthropic" || (byok.provider === "auto" && trimmed.startsWith("sk-ant-"))) {
     return { active: true, providerLabel: "Anthropic", modelHint: "claude-sonnet-5-5" };
   }
@@ -316,7 +322,7 @@ export function AiKeyModal({
                   type={showKey ? "text" : "password"}
                   value={draftKey}
                   onChange={(e) => setDraftKey(e.target.value)}
-                  placeholder="sk-... (OpenAI), AIza... (Gemini), or sk-ant-... (Anthropic)"
+                  placeholder="vck_... (AI Gateway), AIza... (Gemini), sk-or-... (OpenRouter), sk-..."
                   autoComplete="off"
                   spellCheck={false}
                   className="instrument-well w-full rounded-xl py-2.5 pr-10 pl-3 font-mono text-[12px] text-[#232421] outline-none placeholder:font-sans placeholder:text-[#767770] focus:ring-1.5 focus:ring-[#FA511B]/55"
@@ -349,8 +355,10 @@ export function AiKeyModal({
                   className="rounded-lg border border-[#232421]/14 bg-[#F6F5F0] px-2.5 py-1.5 text-[11.5px] font-medium text-[#232421] outline-none focus:border-[#FA511B]"
                 >
                   <option value="auto">Auto-detect from key</option>
+                  <option value="gateway">Vercel AI Gateway (any model)</option>
+                  <option value="gemini">Google Gemini (gemini-4-neon / hydrogen)</option>
+                  <option value="openrouter">OpenRouter (any model)</option>
                   <option value="openai">OpenAI (gpt-6.3-astra)</option>
-                  <option value="gemini">Google Gemini (gemini-4-neon)</option>
                   <option value="anthropic">Anthropic (claude-sonnet-5-5)</option>
                   <option value="ollama">Local Ollama (localhost)</option>
                 </select>
