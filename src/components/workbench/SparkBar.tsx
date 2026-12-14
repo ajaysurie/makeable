@@ -69,13 +69,13 @@ export function SparkBar({
       role="search"
       aria-label="Hardware idea prompt bar"
     >
-      {/* Left: Discover & Refine Capability Forge trigger */}
+      {/* Left: Imagine & Invent trigger */}
       <button
         type="button"
         onClick={onOpenSparkDeck}
-        aria-label="Discover & Refine"
+        aria-label="Imagine & Invent"
         aria-expanded={sparkDeckOpen}
-        title="Discover Hardware Superpowers & Refine Product Idea (D)"
+        title="Imagine & Invent new hardware concepts (D)"
         className="tactile-key relative flex h-[40px] shrink-0 items-center gap-1.5 rounded-[10px] px-2 @min-[380px]:px-3 text-[12px] font-medium text-[#232421] cursor-pointer"
         style={{
           borderColor: sparkDeckOpen
@@ -87,7 +87,7 @@ export function SparkBar({
           className="h-3.5 w-3.5"
           style={{ color: "#FA511B" }}
         />
-        <span className="hidden @min-[540px]:inline">Discover &amp; Refine</span>
+        <span className="hidden @min-[540px]:inline">Imagine &amp; Invent</span>
         <span
           aria-hidden="true"
           className="h-[5px] w-[5px] rounded-full transition-colors"
@@ -111,7 +111,7 @@ export function SparkBar({
           type="text"
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
-          placeholder="Describe an idea or twist a preset…"
+          placeholder="Describe an idea or remix a preset…"
           aria-label="Describe a hardware gadget"
           className="peer min-w-0 flex-1 bg-transparent text-[13px] text-[#232421] placeholder:text-transparent @min-[224px]/input:placeholder:text-[#767770] outline-none"
         />

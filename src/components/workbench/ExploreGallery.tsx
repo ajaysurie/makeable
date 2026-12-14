@@ -14,19 +14,26 @@ import {
   Check,
   Heart,
   Layers,
+  Loader2,
+  Plus,
   RefreshCw,
   RotateCcw,
+  Share2,
   Sparkles,
+  Trash2,
   Undo2,
+  Wand2,
   X,
 } from "lucide-react";
 import type {
+  ByokSettings,
   DeviceDesign,
   DeviceSimulationState,
   MaterialId,
   ObjectWorld,
   TwistMutationId,
 } from "@/types/hardware";
+import type { IdeationProposal } from "@/lib/hardware/ideationEngine";
 import type { StudioStageProps } from "@/components/studio/StudioStage";
 import { MATERIAL_META } from "@/lib/cad/materials";
 import {
@@ -43,6 +50,10 @@ import {
   type TwistMutationMeta,
 } from "@/lib/hardware/twistEngine";
 import { ObjectSvgFallback } from "@/components/workbench/ObjectSvgFallback";
+import {
+  AiQuotaPill,
+  type AiServerStatus,
+} from "@/components/workbench/AiKeyModal";
 
 const StudioStage = dynamic<StudioStageProps>(
   () => import("@/components/studio/StudioStage").then((m) => m.StudioStage),
@@ -61,6 +72,7 @@ const StudioStage = dynamic<StudioStageProps>(
 
 export interface ExploreGalleryProps {
   presets: DeviceDesign[];
+  customIds?: Set<string>;
   activeDesignId: string;
   onOpenInStudio: (
     design: DeviceDesign,
@@ -72,7 +84,43 @@ export interface ExploreGalleryProps {
   onQuickPrompt?: (prompt: string) => void;
   savedIds: string[];
   onToggleSaved: (id: string) => void;
+  onAddToGallery?: (design: DeviceDesign) => void;
+  onRemoveCustomObject?: (id: string) => void;
+  byok: ByokSettings;
+  serverStatus: AiServerStatus | null;
+  onOpenAiKeyModal: () => void;
+  onQuotaUpdate?: (remaining: number, limit: number) => void;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+}
+
+function buildContributeIssueUrl(design: DeviceDesign): string {
+  const title = `[Object Submission] ${design.name} — ${design.literalTitle ?? design.categoryLabel}`;
+  const summary = [
+    `### ${design.name}`,
+    `**What it is:** ${design.literalTitle ?? design.categoryLabel}`,
+    `**How it works:** ${design.galleryHook ?? design.tagline}`,
+    `**Form & Finish:** \`${design.form}\` · \`${design.finish}\` (${design.dimensions.width}×${design.dimensions.depth}×${design.dimensions.height}mm)`,
+    ``,
+    `\`\`\`json`,
+    JSON.stringify(
+      {
+        name: design.name,
+        literalTitle: design.literalTitle,
+        tagline: design.tagline,
+        form: design.form,
+        finish: design.finish,
+        dimensions: design.dimensions,
+        modules: design.modules,
+        features: design.features,
+      },
+      null,
+      2,
+    ),
+    `\`\`\``,
+  ].join("\n");
+  return `https://github.com/ajaysurie/makeable/issues/new?title=${encodeURIComponent(
+    title,
+  )}&body=${encodeURIComponent(summary)}`;
 }
 
 const WORLD_FILTERS: Array<{ id: "all" | ObjectWorld; label: string }> = [
@@ -389,6 +437,13 @@ interface TwistRemixContentProps {
   draftPriceUsd: number;
   suggestedPartner: DeviceDesign;
   isMobile: boolean;
+  aiRemixIdeas: IdeationProposal[];
+  isGeneratingRemixes: boolean;
+  aiRemixModeLabel: string | null;
+  isDraftSavedToGallery: boolean;
+  onGenerateAiRemixes: () => void;
+  onApplyAiRemixIdea: (proposal: IdeationProposal) => void;
+  onSaveDraftToGallery?: () => void;
   onToggleExplode: () => void;
   onSimPatch: (patch: Partial<DeviceSimulationState>) => void;
   onTurnEncoder: (deltaSteps: number) => void;
@@ -415,6 +470,13 @@ function TwistRemixContent({
   draftPriceUsd,
   suggestedPartner,
   isMobile,
+  aiRemixIdeas,
+  isGeneratingRemixes,
+  aiRemixModeLabel,
+  isDraftSavedToGallery,
+  onGenerateAiRemixes,
+  onApplyAiRemixIdea,
+  onSaveDraftToGallery,
   onToggleExplode,
   onSimPatch,
   onTurnEncoder,
@@ -441,13 +503,13 @@ function TwistRemixContent({
       className={`grid w-full overflow-hidden bg-[#F6F5F0] ${
         isMobile
           ? "grid-cols-1"
-          : "grid-cols-1 md:grid-cols-[54%_46%] md:h-[416px] lg:h-[422px]"
+          : "grid-cols-1 md:grid-cols-[52%_48%] md:min-h-[436px]"
       }`}
     >
-      {/* Left 54%: Live interactive 3D StudioStage (embedded mode) */}
+      {/* Left 52%: Live interactive 3D StudioStage (embedded mode) */}
       <div
         className={`relative w-full overflow-hidden border-b border-[#232421]/10 transition-colors duration-300 md:border-r md:border-b-0 ${
-          isMobile ? "h-[248px]" : "h-[300px] md:h-full"
+          isMobile ? "h-[248px]" : "h-[320px] md:h-full md:min-h-[436px]"
         }`}
         style={{ backgroundColor: stageBackdrop }}
       >
@@ -515,7 +577,7 @@ function TwistRemixContent({
         </div>
       </div>
 
-      {/* Right 46%: Deterministic Twist controls */}
+      {/* Right 48%: Instant + Generative Remix controls */}
       <div className="flex min-h-0 flex-col justify-between p-4 md:p-5">
         {/* Top bar: Title + Undo + Original + Close */}
         <div>
@@ -523,7 +585,7 @@ function TwistRemixContent({
             <div className="min-w-0">
               <div className="engraved-label">LIVE REMIX</div>
               <h3 className="font-display mt-0.5 truncate text-[19px] font-semibold tracking-[-0.03em] text-[#232421] leading-tight">
-                Twist {sourcePreset.name}
+                Remix {sourcePreset.name}
               </h3>
               <p className="mt-0.5 truncate text-[12px] font-medium leading-tight text-[#232421]/75">
                 {resolveLiteralTitle(twistDraft)}
@@ -535,7 +597,7 @@ function TwistRemixContent({
                 <button
                   type="button"
                   onClick={onUndo}
-                  title="Undo last twist"
+                  title="Undo last remix"
                   className="tactile-key flex h-7 items-center gap-1 rounded-[8px] px-2 text-[11px] font-medium text-[#232421] cursor-pointer"
                 >
                   <Undo2 className="h-3 w-3 text-[#62635D]" />
@@ -667,6 +729,71 @@ function TwistRemixContent({
               );
             })}
           </div>
+
+          {/* Generative Remix Ideas Strip */}
+          <div className="mt-3 rounded-[11px] border border-[#232421]/10 bg-[#FCFBF8]/80 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Wand2 className="h-3.5 w-3.5 text-[#FA511B]" />
+                <span className="text-[11.5px] font-semibold text-[#232421]">
+                  Wilder remixes
+                </span>
+                {aiRemixModeLabel && (
+                  <span className="mono-num rounded bg-[#E7E5DF] px-1.5 py-0.5 text-[9.5px] font-medium text-[#62635D]">
+                    {aiRemixModeLabel}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={isGeneratingRemixes}
+                onClick={onGenerateAiRemixes}
+                className="tactile-key inline-flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[11px] font-medium text-[#232421] disabled:opacity-60 cursor-pointer"
+              >
+                {isGeneratingRemixes ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-[#FA511B]" />
+                ) : (
+                  <Sparkles className="h-3 w-3 text-[#FA511B]" />
+                )}
+                <span>
+                  {aiRemixIdeas.length > 0 ? "Spin 3 more" : "Generate 3 remix ideas"}
+                </span>
+              </button>
+            </div>
+
+            {aiRemixIdeas.length > 0 && (
+              <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                {aiRemixIdeas.map((idea) => {
+                  const isActiveIdea = twistDraft.id === idea.design.id;
+                  return (
+                    <button
+                      key={idea.id}
+                      type="button"
+                      onClick={() => onApplyAiRemixIdea(idea)}
+                      title={idea.pitch}
+                      className={`flex flex-col rounded-[9px] border p-2 text-left transition cursor-pointer ${
+                        isActiveIdea
+                          ? "border-[#FA511B]/70 bg-[#FFF6EF] shadow-xs"
+                          : "border-[#232421]/10 bg-[#F6F5F0] hover:border-[#232421]/28 hover:bg-[#FCFBF8]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-[11.5px] font-semibold text-[#232421]">
+                          {idea.title}
+                        </span>
+                        <span className="mono-num shrink-0 text-[10px] text-[#347252]">
+                          ~${Math.round(idea.estCostUsd)}
+                        </span>
+                      </div>
+                      <span className="mt-0.5 line-clamp-1 text-[10px] text-[#62635D]">
+                        {idea.angle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Bottom Delta & Commit CTA */}
@@ -692,7 +819,7 @@ function TwistRemixContent({
                 </span>
               ) : (
                 <span className="text-[#767770]">
-                  Click any twist to transform live
+                  Click any remix to transform live in 3D
                 </span>
               )}
             </div>
@@ -729,14 +856,40 @@ function TwistRemixContent({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onCommitToStudio}
-            className="tactile-key-signal flex h-[40px] w-full items-center justify-center gap-2 rounded-[10px] px-4 text-[13px] font-medium cursor-pointer"
-          >
-            <span>Open in 3D Studio</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onSaveDraftToGallery && (
+              <button
+                type="button"
+                onClick={onSaveDraftToGallery}
+                disabled={isDraftSavedToGallery}
+                className={`flex h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-[10px] px-3.5 text-[12px] font-medium transition cursor-pointer ${
+                  isDraftSavedToGallery
+                    ? "border border-[#347252]/30 bg-[#347252]/10 text-[#2A5E43] cursor-default"
+                    : "tactile-key text-[#232421]"
+                }`}
+              >
+                {isDraftSavedToGallery ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    <span>In Gallery</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3.5 w-3.5 text-[#FA511B]" />
+                    <span>Add to Gallery</span>
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onCommitToStudio}
+              className="tactile-key-signal flex h-[40px] flex-1 items-center justify-center gap-2 rounded-[10px] px-4 text-[13px] font-medium cursor-pointer"
+            >
+              <span>Open in 3D Studio</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -745,6 +898,7 @@ function TwistRemixContent({
 
 export function ExploreGallery({
   presets,
+  customIds,
   activeDesignId,
   onOpenInStudio,
   onOpenDiscover,
@@ -752,6 +906,12 @@ export function ExploreGallery({
   onQuickPrompt,
   savedIds,
   onToggleSaved,
+  onAddToGallery,
+  onRemoveCustomObject,
+  byok,
+  serverStatus,
+  onOpenAiKeyModal,
+  onQuotaUpdate,
   scrollContainerRef,
 }: ExploreGalleryProps) {
   const internalScrollRef = useRef<HTMLDivElement | null>(null);
@@ -931,6 +1091,10 @@ export function ExploreGallery({
     null,
   );
   const [crossbreedPartnerOffset, setCrossbreedPartnerOffset] = useState(0);
+  const [aiRemixIdeas, setAiRemixIdeas] = useState<IdeationProposal[]>([]);
+  const [isGeneratingRemixes, setIsGeneratingRemixes] = useState(false);
+  const [aiRemixModeLabel, setAiRemixModeLabel] = useState<string | null>(null);
+  const [savedRemixKey, setSavedRemixKey] = useState<string | null>(null);
 
   const expandedSourcePreset = useMemo(
     () => presets.find((p) => p.id === expandedPresetId) ?? null,
@@ -964,6 +1128,9 @@ export function ExploreGallery({
     setLastAddedPartNote(null);
     setCrossbreedPartnerOffset(0);
     setHintDismissed(false);
+    setAiRemixIdeas([]);
+    setAiRemixModeLabel(null);
+    setSavedRemixKey(null);
   }, []);
 
   const handleToggleTwistCard = useCallback(
@@ -981,12 +1148,15 @@ export function ExploreGallery({
       setLastAddedPartNote(null);
       setCrossbreedPartnerOffset(0);
       setHintDismissed(false);
+      setAiRemixIdeas([]);
+      setAiRemixModeLabel(null);
+      setSavedRemixKey(null);
 
       // Gently bring the expanded inline panel into view on desktop/tablet
       requestAnimationFrame(() => {
         expandedPanelRef.current?.scrollIntoView({
           behavior: "smooth",
-          block: "nearest",
+          block: "center",
         });
       });
     },
@@ -1060,11 +1230,93 @@ export function ExploreGallery({
           : { ...current, lastInteractionLabel: null },
       );
       setHintDismissed(false);
-      setLastTwistNote("Undid last twist");
+      setLastTwistNote("Undid last remix");
       setLastAddedPartNote(null);
       return prev.slice(0, -1);
     });
   }, [twistDraft]);
+
+  const handleGenerateAiRemixes = useCallback(async () => {
+    if (!twistDraft || !expandedSourcePreset) return;
+    setIsGeneratingRemixes(true);
+    try {
+      const capIds =
+        twistDraft.productBrief?.capabilityIds?.slice(0, 3) ?? [];
+      const res = await fetch("/api/ideate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          input: {
+            capabilityIds: capIds,
+            freeformIdea: `${expandedSourcePreset.name} remix (${resolveLiteralTitle(expandedSourcePreset)}): ${resolveGalleryHook(expandedSourcePreset)}`,
+            antiFeatures: twistDraft.productBrief?.antiFeatures ?? [
+              "Zero phone app",
+            ],
+          },
+          provider: byok.provider,
+          apiKey: byok.apiKey || undefined,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        proposals?: IdeationProposal[];
+        mode?: string;
+        remaining?: number;
+        limit?: number;
+        note?: string;
+      };
+      if (data.proposals?.length) {
+        setAiRemixIdeas(data.proposals.slice(0, 3));
+        setAiRemixModeLabel(
+          data.mode && data.mode !== "local"
+            ? data.mode.toUpperCase()
+            : "INSTANT",
+        );
+      }
+      if (typeof data.remaining === "number" && typeof data.limit === "number") {
+        onQuotaUpdate?.(data.remaining, data.limit);
+      }
+      if (data.note) {
+        setLastTwistNote(data.note);
+      }
+    } catch {
+      setLastTwistNote("Could not generate remixes right now — try an instant remix above.");
+    } finally {
+      setIsGeneratingRemixes(false);
+    }
+  }, [byok.apiKey, byok.provider, expandedSourcePreset, onQuotaUpdate, twistDraft]);
+
+  const handleApplyAiRemixIdea = useCallback(
+    (proposal: IdeationProposal) => {
+      if (!twistDraft) return;
+      setTwistHistory((prev) => [...prev.slice(-16), twistDraft]);
+      setTwistDraft(proposal.design);
+      setLastTwistNote(proposal.pitch);
+      setLastAddedPartNote(proposal.standoutCapability || null);
+      if (proposal.design.form !== twistDraft.form) {
+        setTwistSim(createInitialTwistSim(proposal.design));
+      } else {
+        setTwistSim((prev) => ({ ...prev, lastInteractionLabel: null }));
+      }
+      setHintDismissed(false);
+    },
+    [twistDraft],
+  );
+
+  const currentDraftFingerprint = twistDraft
+    ? `${twistDraft.id}:${twistDraft.name}:${twistDraft.form}:${twistDraft.finish}:${(twistDraft.appliedTwists ?? []).join(",")}`
+    : null;
+
+  const isDraftSavedToGallery = Boolean(
+    currentDraftFingerprint && savedRemixKey === currentDraftFingerprint,
+  );
+
+  const handleSaveDraftToGallery = useCallback(() => {
+    if (!twistDraft || !onAddToGallery || !currentDraftFingerprint) return;
+    onAddToGallery(twistDraft);
+    setSavedRemixKey(currentDraftFingerprint);
+    setLastTwistNote(`Added "${twistDraft.name}" to your Gallery`);
+  }, [currentDraftFingerprint, onAddToGallery, twistDraft]);
 
   const handleResetOriginal = useCallback(() => {
     if (!expandedSourcePreset) return;
@@ -1233,8 +1485,15 @@ export function ExploreGallery({
             </button>
           </nav>
 
-          {/* Right: Saved filter pill + Invent from scratch button */}
+          {/* Right: AI Quota/Key pill + Saved filter + Imagine & Invent button */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <AiQuotaPill
+              byok={byok}
+              serverStatus={serverStatus}
+              onClick={onOpenAiKeyModal}
+              variant="gallery"
+            />
+
             <button
               type="button"
               onClick={() => setShowSavedOnly((prev) => !prev)}
@@ -1245,7 +1504,7 @@ export function ExploreGallery({
                   : "Filter to saved objects"
               }
               title="Filter to saved objects"
-              className={`flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[12px] font-medium transition cursor-pointer sm:px-3 md:h-[36px] ${
+              className={`flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[12px] font-medium transition cursor-pointer sm:px-3 md:h-[36px] ${
                 showSavedOnly
                   ? "border-[#232421] bg-[#232421] text-[#FCFBF8]"
                   : "border-[#232421]/12 bg-[#F3F1EC] text-[#232421] hover:border-[#232421]/25 hover:bg-[#F8F6F1]"
@@ -1275,13 +1534,13 @@ export function ExploreGallery({
             <button
               type="button"
               onClick={onOpenDiscover}
-              aria-label="Invent from scratch"
-              title="Invent from scratch"
+              aria-label="Imagine & Invent"
+              title="Imagine & Invent new hardware concepts"
               className="tactile-key flex h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-medium text-[#232421] cursor-pointer max-[480px]:w-[34px] max-[480px]:px-0 max-[480px]:justify-center md:h-[36px] md:px-3.5"
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#FA511B]" />
-              <span className="hidden md:inline">Invent from scratch</span>
-              <span className="hidden min-[480px]:inline md:hidden">Invent</span>
+              <span className="hidden md:inline">Imagine &amp; Invent</span>
+              <span className="hidden min-[480px]:inline md:hidden">Imagine</span>
             </button>
           </div>
         </div>
@@ -1296,8 +1555,8 @@ export function ExploreGallery({
               Explore Objects
             </h1>
             <p className="mt-1.5 text-[13.5px] text-[#62635D] lg:text-[14.5px]">
-              Ten real physical builds. Try one bare on your desk for ~$20–$40,
-              or twist it into something new.
+              Real physical builds you can make this weekend. Try one bare on your desk for ~$20–$40,
+              or remix it into something new.
             </p>
           </div>
 
@@ -1485,11 +1744,16 @@ export function ExploreGallery({
                         />
                       </button>
 
-                      {/* Top-left monospaced index & subtle active studio anchor */}
+                      {/* Top-left monospaced index & subtle active/custom badges */}
                       <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-1.5">
                         <span className="mono-num text-[10px] font-medium tracking-[0.06em] text-[#62635D]/90">
                           {displayIndex}
                         </span>
+                        {customIds?.has(preset.id) && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#FA511B] px-1.5 py-0.5 text-[8.5px] font-mono font-semibold uppercase tracking-[0.07em] text-[#FCFBF8]">
+                            Yours
+                          </span>
+                        )}
                         {isActiveInStudio && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#FCFBF8]/75 px-1.5 py-0.5 text-[8.5px] font-mono uppercase tracking-[0.07em] text-[#232421] backdrop-blur-[2px]">
                             <span className="h-1 w-1 rounded-full bg-[#347252]" />
@@ -1498,29 +1762,45 @@ export function ExploreGallery({
                         )}
                       </div>
 
-                      {/* Top-right favorite heart toggle (sibling of portrait button) */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleSaved(preset.id);
-                        }}
-                        aria-label={
-                          isSaved
-                            ? `Remove ${preset.name} from saved`
-                            : `Save ${preset.name}`
-                        }
-                        aria-pressed={isSaved}
-                        className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-[#232421]/10 bg-[#FCFBF8]/78 text-[#62635D] backdrop-blur-sm transition hover:border-[#232421]/20 hover:bg-[#FCFBF8] hover:text-[#232421] cursor-pointer"
-                      >
-                        <Heart
-                          className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                      {/* Top-right favorite heart (+ optional remove for user-added objects) */}
+                      <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1.5">
+                        {customIds?.has(preset.id) && onRemoveCustomObject && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveCustomObject(preset.id);
+                            }}
+                            aria-label={`Remove ${preset.name} from gallery`}
+                            title="Remove from your Gallery"
+                            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#232421]/10 bg-[#FCFBF8]/78 text-[#62635D] backdrop-blur-sm transition hover:border-[#FA511B]/40 hover:bg-[#FCFBF8] hover:text-[#AA3108] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleSaved(preset.id);
+                          }}
+                          aria-label={
                             isSaved
-                              ? "scale-105 fill-[#FA511B] text-[#FA511B]"
-                              : ""
-                          }`}
-                        />
-                      </button>
+                              ? `Remove ${preset.name} from saved`
+                              : `Save ${preset.name}`
+                          }
+                          aria-pressed={isSaved}
+                          className="flex h-8 w-8 items-center justify-center rounded-full border border-[#232421]/10 bg-[#FCFBF8]/78 text-[#62635D] backdrop-blur-sm transition hover:border-[#232421]/20 hover:bg-[#FCFBF8] hover:text-[#232421] cursor-pointer"
+                        >
+                          <Heart
+                            className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                              isSaved
+                                ? "scale-105 fill-[#FA511B] text-[#FA511B]"
+                                : ""
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
 
                     {/* Bottom Info Area */}
@@ -1571,39 +1851,52 @@ export function ExploreGallery({
                         </div>
                       </div>
 
-                      {/* Row 4: Persistent Twist This + Open Action Footer */}
+                      {/* Row 5: Persistent Remix + Contribute (for custom) + Open Action Footer */}
                       <div className="mt-3 flex items-center justify-between gap-1.5 border-t border-[#232421]/[0.07] pt-2.5 sm:gap-2">
                         <button
                           type="button"
                           onClick={() => handleToggleTwistCard(preset)}
                           data-twist-button="true"
-                          aria-label={`Twist ${preset.name}`}
+                          aria-label={`Remix ${preset.name}`}
                           aria-expanded={isTwisting}
-                          className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[9px] px-2 text-[11.5px] font-medium transition sm:px-2.5 md:text-[12px] cursor-pointer ${
+                          className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[9px] px-2.5 text-[11.5px] font-medium transition md:text-[12px] cursor-pointer ${
                             isTwisting
                               ? "border border-[#FA511B]/70 bg-[#FA511B]/[0.1] text-[#AA3108] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]"
                               : "tactile-key text-[#232421]"
                           }`}
                         >
-                          <span className="sm:hidden">Twist</span>
-                          <span className="hidden sm:inline">Twist This</span>
+                          <span>Remix</span>
                           <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#FA511B]" />
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => onOpenInStudio(preset)}
-                          title={`Open ${preset.name} in 3D Studio`}
-                          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] px-1.5 text-[11.5px] font-medium text-[#62635D] transition hover:bg-[#E7E5DF]/70 hover:text-[#232421] sm:px-2 md:text-[12px] cursor-pointer"
-                        >
-                          <span>Open</span>
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          {customIds?.has(preset.id) && (
+                            <a
+                              href={buildContributeIssueUrl(preset)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Submit this object to the public Makeable catalog via GitHub"
+                              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] px-1.5 text-[11px] font-medium text-[#347252] transition hover:bg-[#347252]/10 cursor-pointer"
+                            >
+                              <Share2 className="h-3 w-3 shrink-0" />
+                              <span className="hidden sm:inline">Contribute</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenInStudio(preset)}
+                            title={`Open ${preset.name} in 3D Studio`}
+                            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] px-1.5 text-[11.5px] font-medium text-[#62635D] transition hover:bg-[#E7E5DF]/70 hover:text-[#232421] sm:px-2 md:text-[12px] cursor-pointer"
+                          >
+                            <span>Open</span>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </article>
 
-                  {/* Full-Row Inline Live-3D Twist This Remix Panel (Desktop & Tablet) */}
+                  {/* Full-Row Inline Live-3D Remix Panel (Desktop & Tablet) */}
                   {showInlinePanel &&
                     idx === expandedRowEndIndex &&
                     expandedSourcePreset &&
@@ -1626,6 +1919,15 @@ export function ExploreGallery({
                           draftPriceUsd={draftPriceUsd}
                           suggestedPartner={suggestedPartner}
                           isMobile={false}
+                          aiRemixIdeas={aiRemixIdeas}
+                          isGeneratingRemixes={isGeneratingRemixes}
+                          aiRemixModeLabel={aiRemixModeLabel}
+                          isDraftSavedToGallery={isDraftSavedToGallery}
+                          onGenerateAiRemixes={() => void handleGenerateAiRemixes()}
+                          onApplyAiRemixIdea={handleApplyAiRemixIdea}
+                          onSaveDraftToGallery={
+                            onAddToGallery ? handleSaveDraftToGallery : undefined
+                          }
                           onToggleExplode={() =>
                             setTwistExplode((prev) => (prev > 0.2 ? 0 : 0.85))
                           }
@@ -1648,13 +1950,13 @@ export function ExploreGallery({
         )}
       </main>
 
-      {/* Mobile Bottom Sheet Drawer for Inline Twist This (<768px, up to 85dvh) */}
+      {/* Mobile Bottom Sheet Drawer for Inline Remix (<768px, up to 85dvh) */}
       {showMobileDrawer && expandedSourcePreset && twistDraft && (
         <div
           className="fixed inset-0 z-50 flex items-end bg-[#232421]/38 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
-          aria-label={`Twist ${expandedSourcePreset.name}`}
+          aria-label={`Remix ${expandedSourcePreset.name}`}
           onClick={handleCloseTwist}
         >
           <div
@@ -1679,6 +1981,15 @@ export function ExploreGallery({
               draftPriceUsd={draftPriceUsd}
               suggestedPartner={suggestedPartner}
               isMobile={true}
+              aiRemixIdeas={aiRemixIdeas}
+              isGeneratingRemixes={isGeneratingRemixes}
+              aiRemixModeLabel={aiRemixModeLabel}
+              isDraftSavedToGallery={isDraftSavedToGallery}
+              onGenerateAiRemixes={() => void handleGenerateAiRemixes()}
+              onApplyAiRemixIdea={handleApplyAiRemixIdea}
+              onSaveDraftToGallery={
+                onAddToGallery ? handleSaveDraftToGallery : undefined
+              }
               onToggleExplode={() =>
                 setTwistExplode((prev) => (prev > 0.2 ? 0 : 0.85))
               }

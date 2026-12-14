@@ -10,6 +10,7 @@ import React, {
 import dynamic from "next/dynamic";
 import {
   Camera,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -18,6 +19,7 @@ import {
   EyeOff,
   Layers,
   Maximize2,
+  Plus,
   RotateCcw,
   Ruler,
   Undo2,
@@ -50,6 +52,11 @@ import { DiscoverForgeModal } from "@/components/workbench/DiscoverForgeModal";
 import { PrecisionDock } from "@/components/workbench/PrecisionDock";
 import { StudioSheet } from "@/components/workbench/StudioSheet";
 import { ExploreGallery } from "@/components/workbench/ExploreGallery";
+import {
+  AiKeyModal,
+  AiQuotaPill,
+  type AiServerStatus,
+} from "@/components/workbench/AiKeyModal";
 
 const StudioStage = dynamic<StudioStageProps>(
   () => import("@/components/studio/StudioStage").then((m) => m.StudioStage),
@@ -165,6 +172,9 @@ function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
 export default function MakeableStudioPage() {
   const [viewMode, setViewMode] = useState<"gallery" | "studio">("gallery");
   const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [customObjects, setCustomObjects] = useState<DeviceDesign[]>([]);
+  const [aiKeyModalOpen, setAiKeyModalOpen] = useState(false);
+  const [serverStatus, setServerStatus] = useState<AiServerStatus | null>(null);
   const [dismissedHints, setDismissedHints] = useState<Record<string, boolean>>({});
   const galleryScrollRef = useRef<HTMLDivElement | null>(null);
   const savedGalleryScrollTopRef = useRef<number>(0);
@@ -257,6 +267,23 @@ export default function MakeableStudioPage() {
           setSavedIds(parsedFavs.filter((x): x is string => typeof x === "string"));
         }
       }
+      const savedCustom = window.localStorage.getItem("makeable_custom_objects_v1");
+      if (savedCustom) {
+        const parsedCustom = JSON.parse(savedCustom) as unknown;
+        if (Array.isArray(parsedCustom)) {
+          const valid = parsedCustom.filter(
+            (item): item is DeviceDesign =>
+              Boolean(
+                item &&
+                  typeof item === "object" &&
+                  typeof (item as DeviceDesign).id === "string" &&
+                  typeof (item as DeviceDesign).name === "string" &&
+                  typeof (item as DeviceDesign).form === "string",
+              ),
+          );
+          setCustomObjects(valid.slice(0, 24));
+        }
+      }
       const params = new URLSearchParams(window.location.search);
       const requestedView = params.get("view");
       const requestedObject = params.get("object");
@@ -277,11 +304,120 @@ export default function MakeableStudioPage() {
     }
   }, []);
 
+  // Fetch read-only server AI availability & remaining daily quota on mount
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/ai-status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: AiServerStatus | null) => {
+        if (!cancelled && data) {
+          setServerStatus(data);
+        }
+      })
+      .catch(() => {
+        // Ignore offline/network failures
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleQuotaUpdate = useCallback((remaining: number, limit: number) => {
+    setServerStatus((prev) =>
+      prev
+        ? { ...prev, remaining, limit }
+        : {
+            serverKeyConfigured: true,
+            provider: null,
+            model: null,
+            remaining,
+            limit,
+            resetAt: new Date().toISOString(),
+          },
+    );
+  }, []);
+
+  const starterIdSet = useMemo(
+    () => new Set(STARTER_PRESETS.map((p) => p.id)),
+    [],
+  );
+
+  const allGalleryObjects = useMemo(
+    () => [...customObjects, ...STARTER_PRESETS],
+    [customObjects],
+  );
+
+  const customIds = useMemo(
+    () => new Set(customObjects.map((o) => o.id)),
+    [customObjects],
+  );
+
+  const galleryIds = useMemo(
+    () => new Set(allGalleryObjects.map((o) => o.id)),
+    [allGalleryObjects],
+  );
+
   const handleToggleSaved = useCallback((id: string) => {
     setSavedIds((prev) => {
       const next = prev.includes(id)
         ? prev.filter((item) => item !== id)
         : [...prev, id];
+      try {
+        window.localStorage.setItem("makeable_saved_objects_v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  }, []);
+
+  const handleAddToGallery = useCallback(
+    (candidate: DeviceDesign) => {
+      setCustomObjects((prev) => {
+        const needsUniqueId =
+          starterIdSet.has(candidate.id) ||
+          prev.some((item) => item.id === candidate.id && item.name !== candidate.name);
+        const safeId = needsUniqueId
+          ? `my-${candidate.id}-${Date.now().toString(36).slice(-4)}`
+          : candidate.id;
+        if (prev.some((item) => item.id === safeId)) {
+          return prev;
+        }
+        const stored: DeviceDesign = {
+          ...candidate,
+          id: safeId,
+        };
+        const next = [stored, ...prev].slice(0, 24);
+        try {
+          window.localStorage.setItem(
+            "makeable_custom_objects_v1",
+            JSON.stringify(next),
+          );
+        } catch {
+          // Ignore storage failures
+        }
+        return next;
+      });
+    },
+    [starterIdSet],
+  );
+
+  const handleRemoveCustomObject = useCallback((id: string) => {
+    setCustomObjects((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      try {
+        window.localStorage.setItem(
+          "makeable_custom_objects_v1",
+          JSON.stringify(next),
+        );
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+    setSavedIds((prev) => {
+      if (!prev.includes(id)) return prev;
+      const next = prev.filter((item) => item !== id);
       try {
         window.localStorage.setItem("makeable_saved_objects_v1", JSON.stringify(next));
       } catch {
@@ -509,7 +645,12 @@ export default function MakeableStudioPage() {
         const data = (await res.json()) as {
           design: DeviceDesign;
           mode?: string;
+          remaining?: number;
+          limit?: number;
         };
+        if (typeof data.remaining === "number" && typeof data.limit === "number") {
+          handleQuotaUpdate(data.remaining, data.limit);
+        }
         commitDesign(data.design, true);
         setPrompt("");
         setExplode(0);
@@ -530,7 +671,7 @@ export default function MakeableStudioPage() {
         setIsSynthesizing(false);
       }
     },
-    [byok.apiKey, byok.provider, commitDesign, design, dials, showInteraction],
+    [byok.apiKey, byok.provider, commitDesign, design, dials, handleQuotaUpdate, showInteraction],
   );
 
   // Spark Bar 5-detent Vibe Dial
@@ -845,7 +986,8 @@ export default function MakeableStudioPage() {
     return (
       <>
         <ExploreGallery
-          presets={STARTER_PRESETS}
+          presets={allGalleryObjects}
+          customIds={customIds}
           activeDesignId={design.id}
           onOpenInStudio={(next, options) =>
             handleSelectDesign(next, Boolean(options?.openShop))
@@ -855,6 +997,12 @@ export default function MakeableStudioPage() {
           onQuickPrompt={handleQuickPromptFromGallery}
           savedIds={savedIds}
           onToggleSaved={handleToggleSaved}
+          onAddToGallery={handleAddToGallery}
+          onRemoveCustomObject={handleRemoveCustomObject}
+          byok={byok}
+          serverStatus={serverStatus}
+          onOpenAiKeyModal={() => setAiKeyModalOpen(true)}
+          onQuotaUpdate={handleQuotaUpdate}
           scrollContainerRef={galleryScrollRef}
         />
         <DiscoverForgeModal
@@ -867,6 +1015,18 @@ export default function MakeableStudioPage() {
             if (!shop && sheetOpen) handleOpenChange(false);
             handleSelectDesign(next, shop);
           }}
+          onAddToGallery={handleAddToGallery}
+          galleryIds={galleryIds}
+          serverStatus={serverStatus}
+          onQuotaUpdate={handleQuotaUpdate}
+          onOpenAiKeyModal={() => setAiKeyModalOpen(true)}
+        />
+        <AiKeyModal
+          open={aiKeyModalOpen}
+          onClose={() => setAiKeyModalOpen(false)}
+          byok={byok}
+          onChangeByok={handleChangeByok}
+          serverStatus={serverStatus}
         />
       </>
     );
@@ -988,10 +1148,16 @@ export default function MakeableStudioPage() {
         />
       </div>
 
-      {/* Top-Right Utility Controls (Undo, Redo, Reset Camera, Clean Photo Mode) */}
+      {/* Top-Right Utility Controls (AI Quota/Key, Undo, Redo, Reset Camera, Clean Photo Mode) */}
       <div className="fixed right-6 top-6 z-20 flex items-center gap-1.5">
         {!cleanView && (
           <>
+            <AiQuotaPill
+              byok={byok}
+              serverStatus={serverStatus}
+              onClick={() => setAiKeyModalOpen(true)}
+              variant="studio"
+            />
             <button
               type="button"
               onClick={handleUndo}
@@ -1134,6 +1300,33 @@ export default function MakeableStudioPage() {
                   Why this works
                   <ChevronDown className={`size-3 transition-transform ${briefOpen ? "rotate-180" : ""}`} />
                 </button>
+                {!starterIdSet.has(design.id) && (
+                  <button
+                    type="button"
+                    disabled={galleryIds.has(design.id)}
+                    onClick={() => {
+                      handleAddToGallery(design);
+                      showInteraction("ADDED TO GALLERY");
+                    }}
+                    className={`pointer-events-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                      galleryIds.has(design.id)
+                        ? "border-[#347252]/30 bg-[#347252]/10 text-[#2A5E43] cursor-default"
+                        : "border-[#232421]/12 bg-[#FCFBF8]/88 text-[#232421] hover:border-[#FA511B]/50 hover:bg-[#FCFBF8]"
+                    }`}
+                  >
+                    {galleryIds.has(design.id) ? (
+                      <>
+                        <Check className="size-3" />
+                        <span>In Gallery</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="size-3 text-[#FA511B]" />
+                        <span>Add to Gallery</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 {activeToast && (
                   <span role="status" className="mono-num truncate text-[10px] text-[#AA3108]">{activeToast}</span>
                 )}
@@ -1277,7 +1470,7 @@ export default function MakeableStudioPage() {
         />
       </div>
 
-      {/* Discover & Refine Capability Forge Modal (16 Superpowers, Product Refiner, 6 Bold Archetypes) */}
+      {/* Imagine & Invent Modal (Visual First & Hardware First) */}
       <DiscoverForgeModal
         open={sparkDeckOpen}
         onClose={() => setSparkDeckOpen(false)}
@@ -1288,6 +1481,20 @@ export default function MakeableStudioPage() {
           if (!shop && sheetOpen) handleOpenChange(false);
           handleSelectDesign(next, shop);
         }}
+        onAddToGallery={handleAddToGallery}
+        galleryIds={galleryIds}
+        serverStatus={serverStatus}
+        onQuotaUpdate={handleQuotaUpdate}
+        onOpenAiKeyModal={() => setAiKeyModalOpen(true)}
+      />
+
+      {/* Top-Bar Frontier AI Quota & BYOK Key Modal */}
+      <AiKeyModal
+        open={aiKeyModalOpen}
+        onClose={() => setAiKeyModalOpen(false)}
+        byok={byok}
+        onChangeByok={handleChangeByok}
+        serverStatus={serverStatus}
       />
     </main>
   );

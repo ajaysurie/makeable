@@ -103,6 +103,131 @@ async function upstashIncrWithTtl(
   }
 }
 
+async function upstashGetCounts(
+  url: string,
+  token: string,
+  keys: [string, string]
+): Promise<[number, number] | null> {
+  try {
+    const res = await fetch(`${url.replace(/\/$/, "")}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["GET", keys[0]],
+        ["GET", keys[1]],
+      ]),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Array<{ result?: unknown }>;
+    const first = data?.[0]?.result == null ? 0 : Number(data[0].result);
+    const second = data?.[1]?.result == null ? 0 : Number(data[1].result);
+    if (!Number.isFinite(first) || !Number.isFinite(second)) return null;
+    return [first, second];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read-only check of remaining daily quota without consuming a request.
+ */
+export async function peekServerAiRateLimit(
+  request: Request,
+  options: {
+    isServerFunded: boolean;
+    isLocalhost?: boolean;
+    scope?: string;
+  }
+): Promise<RateLimitResult> {
+  const ipLimit = parsePositiveInt(
+    process.env.MAKEABLE_DAILY_IP_LIMIT,
+    DEFAULT_IP_DAILY_LIMIT
+  );
+  const globalLimit = parsePositiveInt(
+    process.env.MAKEABLE_DAILY_GLOBAL_LIMIT,
+    DEFAULT_GLOBAL_DAILY_LIMIT
+  );
+  const { dayKey, resetAtIso } = getUtcDayKey();
+
+  if (!options.isServerFunded || options.isLocalhost) {
+    return {
+      allowed: true,
+      remaining: ipLimit,
+      limit: ipLimit,
+      resetAtIso,
+    };
+  }
+
+  const ip = extractClientIp(request);
+  const scopePrefix = options.scope ?? "ai";
+
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (redisUrl && redisToken) {
+    const counts = await upstashGetCounts(redisUrl, redisToken, [
+      `makeable:rl:${scopePrefix}:global:${dayKey}`,
+      `makeable:rl:${scopePrefix}:ip:${dayKey}:${ip}`,
+    ]);
+    if (counts) {
+      const [globalCount, ipCount] = counts;
+      if (globalCount >= globalLimit) {
+        return {
+          allowed: false,
+          reason: "global-limit",
+          remaining: 0,
+          limit: ipLimit,
+          resetAtIso,
+        };
+      }
+      if (ipCount >= ipLimit) {
+        return {
+          allowed: false,
+          reason: "ip-limit",
+          remaining: 0,
+          limit: ipLimit,
+          resetAtIso,
+        };
+      }
+      return {
+        allowed: true,
+        remaining: Math.max(0, ipLimit - ipCount),
+        limit: ipLimit,
+        resetAtIso,
+      };
+    }
+  }
+
+  const bucket = getMemoryBucket(dayKey);
+  if (bucket.globalCount >= globalLimit) {
+    return {
+      allowed: false,
+      reason: "global-limit",
+      remaining: 0,
+      limit: ipLimit,
+      resetAtIso,
+    };
+  }
+  const currentIp = bucket.byIp.get(ip) ?? 0;
+  if (currentIp >= ipLimit) {
+    return {
+      allowed: false,
+      reason: "ip-limit",
+      remaining: 0,
+      limit: ipLimit,
+      resetAtIso,
+    };
+  }
+  return {
+    allowed: true,
+    remaining: Math.max(0, ipLimit - currentIp),
+    limit: ipLimit,
+    resetAtIso,
+  };
+}
+
 export async function checkServerAiRateLimit(
   request: Request,
   options: {
