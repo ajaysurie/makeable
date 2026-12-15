@@ -88,9 +88,7 @@ const CAMERA_PRESETS: Array<{
 }> = [
   { id: "hero", keyNum: "1", label: "Hero", icon: Camera },
   { id: "isometric", keyNum: "2", label: "CAD", icon: Maximize2 },
-  { id: "pcb", keyNum: "3", label: "PCB", icon: Cpu },
-  { id: "assembly", keyNum: "4", label: "Explode", icon: Layers },
-  { id: "scale", keyNum: "5", label: "Scale", icon: Ruler },
+  { id: "assembly", keyNum: "3", label: "Explode", icon: Layers },
 ];
 
 const INITIAL_SIM: DeviceSimulationState = {
@@ -1087,11 +1085,7 @@ export function MakeableWorkbench({
       } else if (e.key === "2") {
         handleSelectCameraPreset("isometric");
       } else if (e.key === "3") {
-        handleSelectCameraPreset("pcb");
-      } else if (e.key === "4") {
         handleSelectCameraPreset("assembly");
-      } else if (e.key === "5") {
-        handleSelectCameraPreset("scale");
       }
     };
 
@@ -1337,12 +1331,21 @@ export function MakeableWorkbench({
             </button>
             <button
               type="button"
+              onClick={() => void handleCaptureSnapshot()}
+              title="Save 2× PNG Snapshot"
+              aria-label="Save 2x PNG Snapshot"
+              className="tactile-key hidden h-9 w-9 items-center justify-center rounded-xl text-[#232421] sm:flex cursor-pointer"
+            >
+              <Camera className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setCameraPreset("hero");
                 stageRef.current?.resetCamera();
               }}
               title="Reset Studio Camera"
-              className="tactile-key flex h-9 w-9 items-center justify-center rounded-xl text-[#232421]"
+              className="tactile-key flex h-9 w-9 items-center justify-center rounded-xl text-[#232421] cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
@@ -1446,7 +1449,7 @@ export function MakeableWorkbench({
                 </p>
               )}
               <div className="mono-num mt-1 text-[11px] text-[#62635D]">
-                {design.code} · <span className="font-medium text-[#347252]">${Math.round(analysis.activeTotalUsd)} BOM</span> · {analysis.readinessLabel}
+                <span className="font-medium text-[#347252]">~${Math.round(analysis.activeTotalUsd)} parts</span> · {analysis.readinessLabel}
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <button

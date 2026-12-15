@@ -1,13 +1,7 @@
 "use client";
 
 import React from "react";
-import {
-  Box,
-  Camera,
-  Cpu,
-  ShoppingBag,
-  X,
-} from "lucide-react";
+import { Box, Code2, ShoppingBag, X } from "lucide-react";
 import type {
   BomAnalysis,
   ByokSettings,
@@ -18,7 +12,6 @@ import type {
 import { PartsBuyTab } from "@/components/workbench/PartsBuyTab";
 import { WiringPcbTab } from "@/components/workbench/WiringPcbTab";
 import { PrintEnclosureTab } from "@/components/workbench/PrintEnclosureTab";
-import { RenderStudioTab } from "@/components/workbench/RenderStudioTab";
 
 export interface StudioSheetProps {
   design: DeviceDesign;
@@ -37,25 +30,24 @@ export interface StudioSheetProps {
   selectedPartId: string | null;
   onHoverPart: (meshPartId: string | null) => void;
   onSelectPart: (meshPartId: string | null) => void;
-  renderSettings: RenderStudioSettings;
-  onChangeRenderSettings: (next: RenderStudioSettings) => void;
-  onCaptureSnapshot: () => Promise<string | null> | string | null | void;
+  renderSettings?: RenderStudioSettings;
+  onChangeRenderSettings?: (next: RenderStudioSettings) => void;
+  onCaptureSnapshot?: () => Promise<string | null> | string | null | void;
   lastSnapshotUrl?: string | null;
-  byok: ByokSettings;
-  onChangeByok: (next: ByokSettings) => void;
+  byok?: ByokSettings;
+  onChangeByok?: (next: ByokSettings) => void;
   onPeekBareParts?: () => void;
 }
 
 const SHEET_TABS: Array<{
-  id: StudioSheetTab;
+  id: Exclude<StudioSheetTab, "studio">;
   label: string;
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: "parts", label: "Parts & Buy", shortLabel: "Parts", icon: ShoppingBag },
-  { id: "wiring", label: "Wiring & PCB", shortLabel: "Wiring", icon: Cpu },
+  { id: "parts", label: "Buy Parts", shortLabel: "Buy", icon: ShoppingBag },
+  { id: "wiring", label: "Build Prompt", shortLabel: "Prompt", icon: Code2 },
   { id: "print", label: "3D Print", shortLabel: "3D Print", icon: Box },
-  { id: "studio", label: "Studio", shortLabel: "Studio", icon: Camera },
 ];
 
 export function StudioSheet({
@@ -70,21 +62,17 @@ export function StudioSheet({
   onToggleOwned,
   drawerItems,
   onToggleDrawerItem,
-  onOpenDiscover,
   hoveredPartId,
   selectedPartId,
   onHoverPart,
   onSelectPart,
-  renderSettings,
-  onChangeRenderSettings,
-  onCaptureSnapshot,
-  lastSnapshotUrl,
-  byok,
-  onChangeByok,
   onPeekBareParts,
 }: StudioSheetProps) {
-  const handleRailClick = (tab: StudioSheetTab) => {
-    if (isOpen && activeTab === tab) {
+  const effectiveTab: Exclude<StudioSheetTab, "studio"> =
+    activeTab === "studio" ? "parts" : activeTab;
+
+  const handleRailClick = (tab: Exclude<StudioSheetTab, "studio">) => {
+    if (isOpen && effectiveTab === tab) {
       onOpenChange(false);
     } else {
       onSelectTab(tab);
@@ -94,74 +82,47 @@ export function StudioSheet({
 
   return (
     <>
-      {/* Expanded Right-Hand 396px Precision Studio Sheet */}
+      {/* Expanded Right-Hand 396px Sheet */}
       {isOpen && (
         <aside
-          aria-label="Studio Engineering Sheet"
+          aria-label="Build details"
           className="instrument-sheet fixed right-4 top-[82px] bottom-4 z-30 flex w-[calc(100vw-32px)] max-w-[396px] flex-col overflow-hidden"
         >
           {/* Sheet Header */}
           <div className="border-b border-[var(--hairline)] bg-[#f6f5f0] px-4 py-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="mono-num text-[10px] font-semibold text-[#FA511B]">
-                    {design.code}
-                  </span>
-                  <span className="text-[rgba(35,36,33,0.22)]">·</span>
-                  <span className="engraved-label !text-[9.5px] truncate">
-                    {design.categoryLabel}
-                  </span>
-                </div>
-                <h2 className="font-display truncate text-[15px] font-semibold text-[#232421]">
+                <h2 className="font-display truncate text-[16px] font-semibold text-[#232421]">
                   {design.name}
                 </h2>
                 {design.literalTitle && (
-                  <p className="truncate text-[11.5px] font-medium leading-snug text-[#4C4D48]">
+                  <p className="truncate text-[11.5px] font-medium leading-snug text-[#62635D]">
                     {design.literalTitle}
                   </p>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onOpenDiscover}
-                  className="tactile-key rounded-[8px] px-2 py-1 font-mono text-[9.5px] font-medium uppercase tracking-wider text-[#AA3108]"
-                >
-                  Refine
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenChange(false)}
-                  aria-label="Close Studio Sheet"
-                  className="tactile-key flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] text-[#62635d] hover:text-[#232421] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onOpenChange(false)}
+                aria-label="Close panel"
+                className="tactile-key flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] text-[#62635d] hover:text-[#232421] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
-
-            {design.productBrief?.ritual && (
-              <details className="group mt-2 rounded-lg bg-[#E7E5DF]/65 px-2.5 py-1.5 text-[10.5px] leading-snug text-[#4C4D48]">
-                <summary className="cursor-pointer list-none font-mono text-[9px] font-semibold uppercase tracking-wider text-[#232421]">
-                  How it works · <span className="font-sans font-normal normal-case tracking-normal text-[#62635D] group-open:hidden">expand ritual</span>
-                </summary>
-                <p className="mt-1">{design.productBrief.ritual}</p>
-              </details>
-            )}
           </div>
 
-          {/* 4-Tab Segmented Header */}
+          {/* 3-Tab Segmented Header: Buy · Prompt · 3D Print */}
           <div className="border-b border-[var(--hairline)] bg-[#f6f5f0]/75 px-3 py-2">
             <div
               role="tablist"
-              aria-label="Studio Sheet Tabs"
-              className="instrument-well grid grid-cols-4 gap-1 p-1"
+              aria-label="Build panel tabs"
+              className="instrument-well grid grid-cols-3 gap-1 p-1"
             >
               {SHEET_TABS.map((tab) => {
                 const Icon = tab.icon;
-                const active = activeTab === tab.id;
+                const active = effectiveTab === tab.id;
                 return (
                   <button
                     key={tab.id}
@@ -169,7 +130,7 @@ export function StudioSheet({
                     role="tab"
                     aria-selected={active}
                     onClick={() => onSelectTab(tab.id)}
-                    className="flex items-center justify-center gap-1 rounded-[6px] py-1.5 px-1 text-[10.5px] font-medium transition-all cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 rounded-[6px] py-1.5 px-2 text-[11px] font-medium transition-all cursor-pointer"
                     style={{
                       backgroundColor: active ? "#fcfbf8" : "transparent",
                       color: active ? "#232421" : "#62635d",
@@ -179,7 +140,7 @@ export function StudioSheet({
                     }}
                   >
                     <Icon
-                      className={`h-3 w-3 shrink-0 ${
+                      className={`h-3.5 w-3.5 shrink-0 ${
                         active ? "text-[#FA511B]" : "text-[#767770]"
                       }`}
                     />
@@ -193,12 +154,12 @@ export function StudioSheet({
           {/* Active Tab Content */}
           <div
             className={`flex-1 min-h-0 overflow-hidden ${
-              activeTab === "parts" || activeTab === "print"
+              effectiveTab === "parts" || effectiveTab === "print"
                 ? "p-0"
                 : "px-4 pt-3 pb-3"
             }`}
           >
-            {activeTab === "parts" && (
+            {effectiveTab === "parts" && (
               <PartsBuyTab
                 design={design}
                 analysis={analysis}
@@ -220,7 +181,7 @@ export function StudioSheet({
               />
             )}
 
-            {activeTab === "wiring" && (
+            {effectiveTab === "wiring" && (
               <div className="studio-scroll h-full overflow-y-auto pr-0.5">
                 <WiringPcbTab
                   design={design}
@@ -230,68 +191,31 @@ export function StudioSheet({
               </div>
             )}
 
-            {activeTab === "print" && (
-              <PrintEnclosureTab design={design} />
-            )}
-
-            {activeTab === "studio" && (
-              <div className="studio-scroll h-full overflow-y-auto pr-0.5">
-                <RenderStudioTab
-                  design={design}
-                  settings={renderSettings}
-                  onChangeSettings={onChangeRenderSettings}
-                  onCaptureSnapshot={onCaptureSnapshot}
-                  lastSnapshotUrl={lastSnapshotUrl}
-                  byok={byok}
-                  onChangeByok={onChangeByok}
-                />
-              </div>
-            )}
+            {effectiveTab === "print" && <PrintEnclosureTab design={design} />}
           </div>
         </aside>
       )}
 
-      {/* Compact Floating Bottom-Right Rail (hidden while sheet is open to avoid duplicate tabs/price) */}
+      {/* Compact Floating Bottom-Right Rail (hidden while sheet is open) */}
       {!isOpen && (
         <nav
-          aria-label="Studio output rail"
+          aria-label="Build output rail"
           className="instrument fixed right-4 bottom-4 z-30 flex items-center gap-1 p-1.5 select-none"
         >
           {SHEET_TABS.map((tab) => {
             const Icon = tab.icon;
-            const active = isOpen && activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleRailClick(tab.id)}
-                aria-pressed={active}
-                className="flex h-[34px] items-center gap-1.5 rounded-[10px] px-2.5 text-[11.5px] font-medium transition-all cursor-pointer"
-                style={{
-                  backgroundColor: active ? "#232421" : "transparent",
-                  color: active ? "#fcfbf8" : "#232421",
-                  boxShadow: active
-                    ? "0 2px 6px rgba(35,36,33,0.18)"
-                    : "none",
-                }}
+                className="flex h-[34px] items-center gap-1.5 rounded-[10px] px-2.5 text-[11.5px] font-medium text-[#232421] transition-all hover:bg-[#232421]/6 cursor-pointer"
               >
-                <Icon
-                  className={`h-3.5 w-3.5 shrink-0 ${
-                    active ? "text-[#FA511B]" : "text-[#62635d]"
-                  }`}
-                />
-                <span className="hidden sm:inline">{tab.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0 text-[#62635d]" />
+                <span>{tab.shortLabel}</span>
                 {tab.id === "parts" && (
-                  <span
-                    className="mono-num rounded-full px-1.5 py-[1px] text-[10px]"
-                    style={{
-                      backgroundColor: active
-                        ? "rgba(255,255,255,0.14)"
-                        : "rgba(35,36,33,0.08)",
-                      color: active ? "#fcfbf8" : "#232421",
-                    }}
-                  >
-                    ${Math.round(analysis.activeTotalUsd)}
+                  <span className="mono-num rounded-full bg-[#232421]/8 px-1.5 py-[1px] text-[10px] text-[#232421]">
+                    ~${Math.round(analysis.activeTotalUsd)}
                   </span>
                 )}
               </button>

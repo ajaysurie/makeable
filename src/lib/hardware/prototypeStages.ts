@@ -224,7 +224,7 @@ function buildBenchSteps(
     ? `${design.printHoursEst.toFixed(1)}h / ${design.printGramsEst}g ${design.printFilament} print + battery`
     : `${design.printHoursEst.toFixed(1)}h / ${design.printGramsEst}g ${design.printFilament} print`;
 
-  const step3 = `Use ${design.name} bare on your desk for 15 minutes to prove the core ritual actually delights you — only commit to Stage 2 (${stage2CommitLabel}) once it passes.`;
+  const step3 = `Run ${design.name} bare on your desk for a day to make sure you actually use it — only commit to Stage 2 (${stage2CommitLabel}) once it proves useful.`;
 
   return [step1, step2, step3];
 }
@@ -293,7 +293,7 @@ export function buildPrototypePlan(
       label: "Bare-Desk Proof",
       shortLabel: "Desk Proof",
       tagline:
-        "Snap core commodity parts together over USB-C. Prove the ritual feels great before printing a single gram.",
+        "Plug core parts together over USB-C and test it on your desk before printing anything.",
       timeEstimate: "15–30 min · USB-C desk test",
       partsUsd: stage1Usd,
       partCount: stage1Lines.length,
@@ -303,10 +303,10 @@ export function buildPrototypePlan(
     "printed-shell": {
       id: "printed-shell",
       stepNumber: 2,
-      label: "3D-Printed Shell",
-      shortLabel: "Printed Shell",
+      label: "Full Build",
+      shortLabel: "Full Build",
       tagline:
-        "100% of your Stage 1 parts drop straight into the 3D-printed shell with battery & brass inserts.",
+        "Move the exact Stage 1 parts into the 3D-printed enclosure with battery & brass inserts.",
       timeEstimate:
         design.buildMode === "breakouts"
           ? analysis.buildTimeHours

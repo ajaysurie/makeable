@@ -58,7 +58,6 @@ export interface PartsBuyTabProps {
 const STAGE_ORDER: readonly BuildStageId[] = [
   "desk-proof",
   "printed-shell",
-  "custom-pcb",
 ];
 
 const VENDOR_BADGE_STYLE: Record<string, string> = {
@@ -121,9 +120,7 @@ export function PartsBuyTab({
   onPeekBareParts,
   onGoToPrintTab,
 }: PartsBuyTabProps) {
-  const [activeStage, setActiveStage] = useState<BuildStageId>(() =>
-    design.buildMode === "custom-pcb" ? "custom-pcb" : "desk-proof",
-  );
+  const [activeStage, setActiveStage] = useState<BuildStageId>("desk-proof");
   const [worthPrintingOpen, setWorthPrintingOpen] = useState(true);
   const [checkedBenchChecks, setCheckedBenchChecks] = useState<
     Record<string, boolean>
@@ -148,16 +145,11 @@ export function PartsBuyTab({
   const [isSearching, setIsSearching] = useState(false);
   const [showSearchDrawer, setShowSearchDrawer] = useState(false);
 
-  // Keep active stage synced when buildMode changes externally (e.g. from Wiring & PCB tab)
   useEffect(() => {
-    if (design.buildMode === "custom-pcb") {
-      setActiveStage("custom-pcb");
-    } else {
-      setActiveStage((prev) =>
-        prev === "custom-pcb" ? "printed-shell" : prev,
-      );
+    if (activeStage === "custom-pcb") {
+      setActiveStage("printed-shell");
     }
-  }, [design.buildMode]);
+  }, [activeStage]);
 
   const handleSelectStage = useCallback(
     (stage: BuildStageId) => {
@@ -449,10 +441,10 @@ export function PartsBuyTab({
   return (
     <div className="flex h-full flex-col">
       <div className="studio-scroll flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
-        {/* 3-Step Tactile Ceramic Prototype Ladder Switcher */}
+        {/* 2-Step Build Stage Switcher (Desk Proof -> Full Build) */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="engraved-label">BUILD PROGRESSION</span>
+            <span className="engraved-label">BUILD STAGE</span>
             <span className="mono-num text-[9.5px] text-[#62635D]">
               {activeStageSummary.timeEstimate}
             </span>
@@ -460,8 +452,8 @@ export function PartsBuyTab({
 
           <div
             role="tablist"
-            aria-label="Prototype build stages"
-            className="instrument-well grid grid-cols-3 gap-1 p-1"
+            aria-label="Build stages"
+            className="instrument-well grid grid-cols-2 gap-1 p-1"
           >
             {STAGE_ORDER.map((stageId) => {
               const stage = plan.stages[stageId];
@@ -1179,32 +1171,11 @@ export function PartsBuyTab({
                       {slot.why}
                     </p>
 
-                    <div
-                      className="mt-2 flex items-center justify-between gap-2 border-t border-[#232421]/6 pt-2"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {product && (
-                        <button
-                          type="button"
-                          onClick={() => onToggleDrawerItem(product.title)}
-                          className={`inline-flex items-center gap-1 text-[10.5px] font-medium transition ${
-                            inDrawer
-                              ? "text-[#347252]"
-                              : "text-[#62635D] hover:text-[#232421]"
-                          }`}
-                        >
-                          {inDrawer ? (
-                            <Check className="h-3 w-3" />
-                          ) : (
-                            <Archive className="h-3 w-3" />
-                          )}
-                          <span>
-                            {inDrawer ? "In my drawer" : "Already have it"}
-                          </span>
-                        </button>
-                      )}
-
-                      {slot.alternatives.length > 1 && (
+                    {slot.alternatives.length > 1 && (
+                      <div
+                        className="mt-2 flex items-center justify-end gap-2 border-t border-[#232421]/6 pt-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
                           onClick={() =>
@@ -1218,8 +1189,8 @@ export function PartsBuyTab({
                             ? "Hide options"
                             : `Swap (${slot.alternatives.length} live)`}
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
 
                     {/* Cross-vendor live alternatives swapper */}
                     {swapOpen && (
@@ -1312,33 +1283,7 @@ export function PartsBuyTab({
           </div>
         )}
 
-        {/* Optional First-Timer Bench Tool Kit (auto-hidden on Zero-Solder Snap / plug-in Stage 1) */}
-        {showToolkitOption && (
-          <div className="rounded-xl border border-[#232421]/10 bg-[#F6F5F0] p-3">
-            <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="flex items-center gap-2 text-[11.5px] font-medium text-[#232421]">
-                <Wrench className="h-3.5 w-3.5 text-[#62635D]" />
-                <span>Include First-Timer Bench Kit (+$58)</span>
-              </span>
-              <input
-                type="checkbox"
-                checked={includeToolkit}
-                onChange={(e) => setIncludeToolkit(e.target.checked)}
-                className="h-4 w-4 accent-[#FA511B]"
-              />
-            </label>
-            {includeToolkit && (
-              <div className="mt-2 space-y-1 border-t border-[#232421]/8 pt-2 text-[10.5px] text-[#62635D]">
-                {FIRST_TIMER_TOOLKIT.map((tool) => (
-                  <div key={tool.id} className="flex justify-between">
-                    <span>{tool.name}</span>
-                    <span className="mono-num">${tool.priceUsd}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {/* End of Parts list */}
       </div>
 
       {/* Pinned Footer */}

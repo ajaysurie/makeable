@@ -1596,42 +1596,17 @@ export function ExploreGallery({
       {/* Main Gallery Exhibition Content */}
       <main className="mx-auto w-full max-w-[1560px] overflow-x-hidden px-4 pb-20 md:px-7 lg:px-[clamp(28px,5vw,88px)]">
         {/* Compact Airy Hero Header Strip */}
-        <section className="flex flex-col justify-between gap-4 pt-6 pb-4 md:flex-row md:items-end md:pt-8 md:pb-5 lg:pt-9 lg:pb-6">
+        <section className="flex flex-col justify-between gap-3 pt-6 pb-4 md:flex-row md:items-end md:pt-8 md:pb-5 lg:pt-9 lg:pb-6">
           <div className="min-w-0">
             <h1 className="font-display text-[28px] font-semibold tracking-[-0.04em] text-[#232421] leading-[1.06] lg:text-[34px]">
               Explore Objects
             </h1>
             <p className="mt-1.5 text-[13.5px] text-[#62635D] lg:text-[14.5px]">
-              Real physical builds you can make this weekend. Try one bare on your desk for ~$20–$40,
-              or remix it into something new.
+              Real hardware builds you can test bare on your desk for ~$20–$45 before printing anything.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 md:justify-end">
-            {onQuickPrompt && (
-              <form
-                onSubmit={handleQuickPromptSubmit}
-                className="flex h-[38px] w-full items-center gap-1.5 rounded-full border border-[#232421]/12 bg-[#FCFBF8] p-1 pl-3.5 shadow-[inset_0_1px_2px_rgba(35,36,33,0.06),0_1px_0_rgba(255,255,255,0.85)] focus-within:border-[#FA511B]/55 focus-within:ring-2 focus-within:ring-[#FA511B]/15 sm:w-[270px] lg:w-[300px]"
-              >
-                <input
-                  type="text"
-                  value={quickPrompt}
-                  onChange={(e) => setQuickPrompt(e.target.value)}
-                  placeholder="Describe an object…"
-                  aria-label="Describe a physical object to invent"
-                  className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[#232421] placeholder:text-[#767770] outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!quickPrompt.trim()}
-                  aria-label="Invent object from prompt"
-                  className="tactile-key-signal flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full disabled:opacity-45 cursor-pointer disabled:cursor-default"
-                >
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </form>
-            )}
-
+          <div className="flex items-center gap-2">
             <span className="mono-num shrink-0 text-[11.5px] text-[#767770]">
               {visiblePresets.length}{" "}
               {visiblePresets.length === 1 ? "object" : "objects"}
@@ -1639,77 +1614,77 @@ export function ExploreGallery({
           </div>
         </section>
 
-        {/* 6-World Filter Row + All */}
-        <section
-          aria-label="Filter objects by world"
-          className="mb-5 flex max-w-full items-center gap-2 overflow-x-auto pb-1.5 studio-scroll md:mb-6 md:flex-wrap md:overflow-visible md:pb-0"
-        >
-          {WORLD_FILTERS.map((world) => {
-            const isActive = activeWorld === world.id;
-            const count = worldCounts[world.id];
-            return (
-              <React.Fragment key={world.id}>
-                <button
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => {
-                    setActiveWorld(world.id);
-                    if (world.id === "all" && showSavedOnly) {
-                      setShowSavedOnly(false);
-                    }
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition duration-150 cursor-pointer ${
-                    isActive
-                      ? "border-[#232421] bg-[#232421] text-[#FCFBF8] shadow-[0_2px_6px_rgba(35,36,33,0.14)]"
-                      : "border-[#232421]/10 bg-[#F3F1EC] text-[#62635D] hover:border-[#232421]/22 hover:bg-[#F7F6F1] hover:text-[#232421]"
-                  }`}
-                >
-                  <span>{world.label}</span>
-                  <span
-                    className={`mono-num text-[10.5px] ${
-                      isActive ? "text-[#FCFBF8]/65" : "text-[#767770]/85"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                </button>
-                {world.id === "all" && communityCount > 0 && (
-                  <button
-                    type="button"
-                    aria-pressed={activeWorld === "community"}
-                    onClick={() => setActiveWorld("community")}
-                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition duration-150 cursor-pointer ${
-                      activeWorld === "community"
-                        ? "border-[#232421] bg-[#232421] text-[#FCFBF8] shadow-[0_2px_6px_rgba(35,36,33,0.14)]"
-                        : "border-[#347252]/25 bg-[#347252]/[0.07] text-[#23543A] hover:border-[#347252]/45 hover:bg-[#347252]/[0.12]"
-                    }`}
-                  >
-                    <Globe className="h-3.5 w-3.5" />
-                    <span>Community</span>
-                    <span
-                      className={`mono-num text-[10.5px] ${
-                        activeWorld === "community" ? "text-[#FCFBF8]/75" : "text-[#347252]"
-                      }`}
-                    >
-                      {communityCount}
-                    </span>
-                  </button>
-                )}
-              </React.Fragment>
-            );
-          })}
-
-          {showSavedOnly && (
+        {/* Simplified Filter Row: All · Community (when present) · Saved */}
+        {(communityCount > 0 || savedIds.length > 0 || showSavedOnly) && (
+          <section
+            aria-label="Filter objects"
+            className="mb-5 flex max-w-full items-center gap-2 overflow-x-auto pb-1.5 studio-scroll md:mb-6 md:flex-wrap md:overflow-visible md:pb-0"
+          >
             <button
               type="button"
-              onClick={() => setShowSavedOnly(false)}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#FA511B]/35 bg-[#FA511B]/[0.08] px-3 py-1.5 text-[12px] font-medium text-[#AA3108] transition hover:bg-[#FA511B]/14 cursor-pointer"
+              aria-pressed={activeWorld === "all" && !showSavedOnly}
+              onClick={() => {
+                setActiveWorld("all");
+                setShowSavedOnly(false);
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition duration-150 cursor-pointer ${
+                activeWorld === "all" && !showSavedOnly
+                  ? "border-[#232421] bg-[#232421] text-[#FCFBF8] shadow-[0_2px_6px_rgba(35,36,33,0.14)]"
+                  : "border-[#232421]/10 bg-[#F3F1EC] text-[#62635D] hover:border-[#232421]/22 hover:bg-[#F7F6F1] hover:text-[#232421]"
+              }`}
             >
-              <span>Saved only</span>
-              <X className="h-3 w-3" />
+              <span>All</span>
+              <span
+                className={`mono-num text-[10.5px] ${
+                  activeWorld === "all" && !showSavedOnly
+                    ? "text-[#FCFBF8]/65"
+                    : "text-[#767770]/85"
+                }`}
+              >
+                {presets.length}
+              </span>
             </button>
-          )}
-        </section>
+
+            {communityCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={activeWorld === "community" && !showSavedOnly}
+                onClick={() => {
+                  setActiveWorld("community");
+                  setShowSavedOnly(false);
+                }}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition duration-150 cursor-pointer ${
+                  activeWorld === "community" && !showSavedOnly
+                    ? "border-[#232421] bg-[#232421] text-[#FCFBF8] shadow-[0_2px_6px_rgba(35,36,33,0.14)]"
+                    : "border-[#347252]/25 bg-[#347252]/[0.07] text-[#23543A] hover:border-[#347252]/45 hover:bg-[#347252]/[0.12]"
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>Community</span>
+                <span
+                  className={`mono-num text-[10.5px] ${
+                    activeWorld === "community" && !showSavedOnly
+                      ? "text-[#FCFBF8]/75"
+                      : "text-[#347252]"
+                  }`}
+                >
+                  {communityCount}
+                </span>
+              </button>
+            )}
+
+            {showSavedOnly && (
+              <button
+                type="button"
+                onClick={() => setShowSavedOnly(false)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#FA511B]/35 bg-[#FA511B]/[0.08] px-3 py-1.5 text-[12px] font-medium text-[#AA3108] transition hover:bg-[#FA511B]/14 cursor-pointer"
+              >
+                <span>Saved only</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </section>
+        )}
 
         {/* Empty State (e.g. Saved filter active with 0 hearts) */}
         {visiblePresets.length === 0 ? (
