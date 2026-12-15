@@ -14,6 +14,7 @@ import {
   Cpu,
   Disc3,
   Eye,
+  Globe,
   KeyRound,
   KeyboardMusic,
   Loader2,
@@ -65,7 +66,7 @@ export interface DiscoverForgeModalProps {
   byok: ByokSettings;
   drawerItems: string[];
   onSelectDesign: (design: DeviceDesign, openLiveShop?: boolean) => void;
-  onAddToGallery?: (design: DeviceDesign) => void;
+  onAddToGallery?: (design: DeviceDesign) => Promise<{ sharePath?: string } | void> | void;
   galleryIds?: Set<string>;
   serverStatus?: AiServerStatus | null;
   onQuotaUpdate?: (remaining: number, limit: number) => void;
@@ -165,10 +166,12 @@ function VisualConceptCard({
   isInGallery: boolean;
   compact?: boolean;
   onOpen: (design: DeviceDesign, shop: boolean) => void;
-  onAddToGallery?: (design: DeviceDesign) => void;
+  onAddToGallery?: (design: DeviceDesign) => Promise<{ sharePath?: string } | void> | void;
 }) {
   const [showHardware, setShowHardware] = useState(false);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publishedLocal, setPublishedLocal] = useState(false);
   const { design, title, angle, pitch, estCostUsd, ritual, whyHardwareWins } = proposal;
   const finishMeta = MATERIAL_META[design.finish];
   const backdrop = design.backdropHex ?? FORM_BACKDROPS[design.form] ?? "#E3DFD6";
@@ -290,28 +293,42 @@ function VisualConceptCard({
           )}
         </div>
 
-        {/* Footer Actions: + Add to Gallery + Open in 3D */}
+        {/* Footer Actions: Publish to Gallery + Open in 3D */}
         <div className="mt-3 flex items-center gap-2 border-t border-[#232421]/8 pt-3">
           {onAddToGallery && (
             <button
               type="button"
-              onClick={() => onAddToGallery(design)}
-              disabled={isInGallery}
+              onClick={async () => {
+                if (publishing || isInGallery || publishedLocal) return;
+                setPublishing(true);
+                try {
+                  await onAddToGallery(design);
+                  setPublishedLocal(true);
+                } finally {
+                  setPublishing(false);
+                }
+              }}
+              disabled={isInGallery || publishedLocal || publishing}
               className={`flex h-8.5 items-center justify-center gap-1 rounded-[10px] px-2.5 text-[11.5px] font-medium transition cursor-pointer ${
-                isInGallery
+                isInGallery || publishedLocal
                   ? "border border-[#347252]/30 bg-[#347252]/10 text-[#2A5E43] cursor-default"
-                  : "tactile-key text-[#232421]"
+                  : "tactile-key text-[#232421] disabled:opacity-60"
               }`}
             >
-              {isInGallery ? (
+              {publishing ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FA511B]" />
+                  <span>Publishing…</span>
+                </>
+              ) : isInGallery || publishedLocal ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
-                  <span>In Gallery</span>
+                  <span>Published</span>
                 </>
               ) : (
                 <>
-                  <Plus className="h-3.5 w-3.5 text-[#FA511B]" />
-                  <span>Add to Gallery</span>
+                  <Globe className="h-3.5 w-3.5 text-[#FA511B]" />
+                  <span>Publish</span>
                 </>
               )}
             </button>

@@ -12,8 +12,10 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  Globe,
   Heart,
   Layers,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
@@ -70,9 +72,17 @@ const StudioStage = dynamic<StudioStageProps>(
   },
 );
 
+export interface CommunityCardMeta {
+  id: string;
+  creatorName: string | null;
+  hearts: number;
+  createdAt: string;
+}
+
 export interface ExploreGalleryProps {
   presets: DeviceDesign[];
   customIds?: Set<string>;
+  communityMetaById?: Map<string, CommunityCardMeta>;
   activeDesignId: string;
   onOpenInStudio: (
     design: DeviceDesign,
@@ -84,7 +94,7 @@ export interface ExploreGalleryProps {
   onQuickPrompt?: (prompt: string) => void;
   savedIds: string[];
   onToggleSaved: (id: string) => void;
-  onAddToGallery?: (design: DeviceDesign) => void;
+  onAddToGallery?: (design: DeviceDesign) => Promise<{ sharePath?: string } | void> | void;
   onRemoveCustomObject?: (id: string) => void;
   byok: ByokSettings;
   serverStatus: AiServerStatus | null;
@@ -441,6 +451,7 @@ interface TwistRemixContentProps {
   isGeneratingRemixes: boolean;
   aiRemixModeLabel: string | null;
   isDraftSavedToGallery: boolean;
+  isPublishingDraft: boolean;
   onGenerateAiRemixes: () => void;
   onApplyAiRemixIdea: (proposal: IdeationProposal) => void;
   onSaveDraftToGallery?: () => void;
@@ -474,6 +485,7 @@ function TwistRemixContent({
   isGeneratingRemixes,
   aiRemixModeLabel,
   isDraftSavedToGallery,
+  isPublishingDraft,
   onGenerateAiRemixes,
   onApplyAiRemixIdea,
   onSaveDraftToGallery,
@@ -861,22 +873,27 @@ function TwistRemixContent({
               <button
                 type="button"
                 onClick={onSaveDraftToGallery}
-                disabled={isDraftSavedToGallery}
+                disabled={isDraftSavedToGallery || isPublishingDraft}
                 className={`flex h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-[10px] px-3.5 text-[12px] font-medium transition cursor-pointer ${
                   isDraftSavedToGallery
                     ? "border border-[#347252]/30 bg-[#347252]/10 text-[#2A5E43] cursor-default"
-                    : "tactile-key text-[#232421]"
+                    : "tactile-key text-[#232421] disabled:opacity-60"
                 }`}
               >
-                {isDraftSavedToGallery ? (
+                {isPublishingDraft ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FA511B]" />
+                    <span>Publishing…</span>
+                  </>
+                ) : isDraftSavedToGallery ? (
                   <>
                     <Check className="h-3.5 w-3.5" />
-                    <span>In Gallery</span>
+                    <span>Published</span>
                   </>
                 ) : (
                   <>
-                    <Plus className="h-3.5 w-3.5 text-[#FA511B]" />
-                    <span>Add to Gallery</span>
+                    <Globe className="h-3.5 w-3.5 text-[#FA511B]" />
+                    <span>Publish to Gallery</span>
                   </>
                 )}
               </button>
@@ -899,6 +916,7 @@ function TwistRemixContent({
 export function ExploreGallery({
   presets,
   customIds,
+  communityMetaById,
   activeDesignId,
   onOpenInStudio,
   onOpenDiscover,
@@ -930,9 +948,11 @@ export function ExploreGallery({
   );
 
   // Filter & prompt state
-  const [activeWorld, setActiveWorld] = useState<"all" | ObjectWorld>("all");
+  const [activeWorld, setActiveWorld] = useState<"all" | "community" | ObjectWorld>("all");
   const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [quickPrompt, setQuickPrompt] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isPublishingDraft, setIsPublishingDraft] = useState(false);
 
   // Responsive grid column count & mobile drawer detection
   const [gridCols, setGridCols] = useState<number>(4);
@@ -1054,15 +1074,23 @@ export function ExploreGallery({
     return counts;
   }, [presets]);
 
+  const communityCount = useMemo(
+    () => (communityMetaById ? communityMetaById.size : 0),
+    [communityMetaById],
+  );
+
   const visiblePresets = useMemo(() => {
     return presets.filter((p) => {
       if (showSavedOnly && !savedSet.has(p.id)) return false;
+      if (activeWorld === "community") {
+        return Boolean(communityMetaById?.has(p.id));
+      }
       if (activeWorld !== "all" && resolveObjectWorld(p) !== activeWorld) {
         return false;
       }
       return true;
     });
-  }, [presets, activeWorld, showSavedOnly, savedSet]);
+  }, [presets, activeWorld, showSavedOnly, savedSet, communityMetaById]);
 
   // Subtle gallery entrance choreo (320ms fade + 8px rise, 25ms stagger across first 4 cards)
   // Clears transitionDelay right after entrance so card hover lift stays instantaneous (0ms delay).
@@ -1311,12 +1339,30 @@ export function ExploreGallery({
     currentDraftFingerprint && savedRemixKey === currentDraftFingerprint,
   );
 
-  const handleSaveDraftToGallery = useCallback(() => {
-    if (!twistDraft || !onAddToGallery || !currentDraftFingerprint) return;
-    onAddToGallery(twistDraft);
-    setSavedRemixKey(currentDraftFingerprint);
-    setLastTwistNote(`Added "${twistDraft.name}" to your Gallery`);
-  }, [currentDraftFingerprint, onAddToGallery, twistDraft]);
+  const handleSaveDraftToGallery = useCallback(async () => {
+    if (!twistDraft || !onAddToGallery || !currentDraftFingerprint || isPublishingDraft) return;
+    setIsPublishingDraft(true);
+    try {
+      const res = await onAddToGallery(twistDraft);
+      setSavedRemixKey(currentDraftFingerprint);
+      setLastTwistNote(
+        res?.sharePath
+          ? `Published "${twistDraft.name}" live — share link copied (${res.sharePath})`
+          : `Added "${twistDraft.name}" to your Gallery`,
+      );
+    } finally {
+      setIsPublishingDraft(false);
+    }
+  }, [currentDraftFingerprint, isPublishingDraft, onAddToGallery, twistDraft]);
+
+  const handleCopyShareLink = useCallback((id: string) => {
+    const url = `${window.location.origin}/o/${id}`;
+    void navigator.clipboard?.writeText(url);
+    setCopiedId(id);
+    window.setTimeout(() => {
+      setCopiedId((curr) => (curr === id ? null : curr));
+    }, 1800);
+  }, []);
 
   const handleResetOriginal = useCallback(() => {
     if (!expandedSourcePreset) return;
@@ -1601,31 +1647,54 @@ export function ExploreGallery({
             const isActive = activeWorld === world.id;
             const count = worldCounts[world.id];
             return (
-              <button
-                key={world.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => {
-                  setActiveWorld(world.id);
-                  if (world.id === "all" && showSavedOnly) {
-                    setShowSavedOnly(false);
-                  }
-                }}
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition duration-150 cursor-pointer ${
-                  isActive
-                    ? "border-[#232421] bg-[#232421] text-[#FCFBF8] shadow-[0_2px_6px_rgba(35,36,33,0.14)]"
-                    : "border-[#232421]/10 bg-[#F3F1EC] text-[#62635D] hover:border-[#232421]/22 hover:bg-[#F7F6F1] hover:text-[#232421]"
-                }`}
-              >
-                <span>{world.label}</span>
-                <span
-                  className={`mono-num text-[10.5px] ${
-                    isActive ? "text-[#FCFBF8]/65" : "text-[#767770]/85"
+              <React.Fragment key={world.id}>
+                <button
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    setActiveWorld(world.id);
+                    if (world.id === "all" && showSavedOnly) {
+                      setShowSavedOnly(false);
+                    }
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition duration-150 cursor-pointer ${
+                    isActive
+                      ? "border-[#232421] bg-[#232421] text-[#FCFBF8] shadow-[0_2px_6px_rgba(35,36,33,0.14)]"
+                      : "border-[#232421]/10 bg-[#F3F1EC] text-[#62635D] hover:border-[#232421]/22 hover:bg-[#F7F6F1] hover:text-[#232421]"
                   }`}
                 >
-                  {count}
-                </span>
-              </button>
+                  <span>{world.label}</span>
+                  <span
+                    className={`mono-num text-[10.5px] ${
+                      isActive ? "text-[#FCFBF8]/65" : "text-[#767770]/85"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+                {world.id === "all" && communityCount > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={activeWorld === "community"}
+                    onClick={() => setActiveWorld("community")}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition duration-150 cursor-pointer ${
+                      activeWorld === "community"
+                        ? "border-[#232421] bg-[#232421] text-[#FCFBF8] shadow-[0_2px_6px_rgba(35,36,33,0.14)]"
+                        : "border-[#347252]/25 bg-[#347252]/[0.07] text-[#23543A] hover:border-[#347252]/45 hover:bg-[#347252]/[0.12]"
+                    }`}
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    <span>Community</span>
+                    <span
+                      className={`mono-num text-[10.5px] ${
+                        activeWorld === "community" ? "text-[#FCFBF8]/75" : "text-[#347252]"
+                      }`}
+                    >
+                      {communityCount}
+                    </span>
+                  </button>
+                )}
+              </React.Fragment>
             );
           })}
 
@@ -1744,16 +1813,20 @@ export function ExploreGallery({
                         />
                       </button>
 
-                      {/* Top-left monospaced index & subtle active/custom badges */}
+                      {/* Top-left monospaced index & subtle active/community/custom badges */}
                       <div className="pointer-events-none absolute left-3 top-2.5 flex items-center gap-1.5">
                         <span className="mono-num text-[10px] font-medium tracking-[0.06em] text-[#62635D]/90">
                           {displayIndex}
                         </span>
-                        {customIds?.has(preset.id) && (
+                        {communityMetaById?.has(preset.id) ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#2A5E43] px-1.5 py-0.5 text-[8.5px] font-mono font-semibold uppercase tracking-[0.07em] text-[#FCFBF8]">
+                            Community
+                          </span>
+                        ) : customIds?.has(preset.id) ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#FA511B] px-1.5 py-0.5 text-[8.5px] font-mono font-semibold uppercase tracking-[0.07em] text-[#FCFBF8]">
                             Yours
                           </span>
-                        )}
+                        ) : null}
                         {isActiveInStudio && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#FCFBF8]/75 px-1.5 py-0.5 text-[8.5px] font-mono uppercase tracking-[0.07em] text-[#232421] backdrop-blur-[2px]">
                             <span className="h-1 w-1 rounded-full bg-[#347252]" />
@@ -1762,22 +1835,24 @@ export function ExploreGallery({
                         )}
                       </div>
 
-                      {/* Top-right favorite heart (+ optional remove for user-added objects) */}
+                      {/* Top-right favorite heart (+ live community count or remove for local-only objects) */}
                       <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1.5">
-                        {customIds?.has(preset.id) && onRemoveCustomObject && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRemoveCustomObject(preset.id);
-                            }}
-                            aria-label={`Remove ${preset.name} from gallery`}
-                            title="Remove from your Gallery"
-                            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#232421]/10 bg-[#FCFBF8]/78 text-[#62635D] backdrop-blur-sm transition hover:border-[#FA511B]/40 hover:bg-[#FCFBF8] hover:text-[#AA3108] cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        {customIds?.has(preset.id) &&
+                          !communityMetaById?.has(preset.id) &&
+                          onRemoveCustomObject && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRemoveCustomObject(preset.id);
+                              }}
+                              aria-label={`Remove ${preset.name} from gallery`}
+                              title="Remove from your Gallery"
+                              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#232421]/10 bg-[#FCFBF8]/78 text-[#62635D] backdrop-blur-sm transition hover:border-[#FA511B]/40 hover:bg-[#FCFBF8] hover:text-[#AA3108] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1790,7 +1865,9 @@ export function ExploreGallery({
                               : `Save ${preset.name}`
                           }
                           aria-pressed={isSaved}
-                          className="flex h-8 w-8 items-center justify-center rounded-full border border-[#232421]/10 bg-[#FCFBF8]/78 text-[#62635D] backdrop-blur-sm transition hover:border-[#232421]/20 hover:bg-[#FCFBF8] hover:text-[#232421] cursor-pointer"
+                          className={`flex h-8 items-center justify-center gap-1 rounded-full border border-[#232421]/10 bg-[#FCFBF8]/78 text-[#62635D] backdrop-blur-sm transition hover:border-[#232421]/20 hover:bg-[#FCFBF8] hover:text-[#232421] cursor-pointer ${
+                            communityMetaById?.has(preset.id) ? "px-2.5" : "w-8"
+                          }`}
                         >
                           <Heart
                             className={`h-3.5 w-3.5 transition-transform duration-150 ${
@@ -1799,6 +1876,11 @@ export function ExploreGallery({
                                 : ""
                             }`}
                           />
+                          {communityMetaById?.has(preset.id) && (
+                            <span className="mono-num text-[10.5px] font-medium text-[#232421]">
+                              {communityMetaById.get(preset.id)?.hearts ?? 1}
+                            </span>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -1841,12 +1923,14 @@ export function ExploreGallery({
                             {physicalTag}
                           </div>
                           {bom && (
-                            <span
-                              title={`Stage 1 Desk Proof: test bare on your desk over USB-C for ~$${bom.stage1Usd} with zero 3D printing`}
-                              className="mono-num hidden shrink-0 whitespace-nowrap rounded-full bg-[#347252]/10 px-1.5 py-0.5 text-[9.5px] font-medium text-[#2A5E43] sm:inline"
+                            <button
+                              type="button"
+                              onClick={() => onOpenInStudio(preset, { openShop: true })}
+                              title={`Open Stage 1 Desk Proof parts (~$${bom.stage1Usd}, bare on your desk over USB-C, zero 3D printing)`}
+                              className="mono-num hidden shrink-0 whitespace-nowrap rounded-full bg-[#347252]/10 px-2 py-0.5 text-[9.5px] font-medium text-[#2A5E43] transition hover:bg-[#347252]/20 cursor-pointer sm:inline"
                             >
-                              Desk proof ~${bom.stage1Usd}
-                            </span>
+                              Desk proof ~${bom.stage1Usd} →
+                            </button>
                           )}
                         </div>
                       </div>
@@ -1870,7 +1954,26 @@ export function ExploreGallery({
                         </button>
 
                         <div className="flex items-center gap-1">
-                          {customIds?.has(preset.id) && (
+                          {communityMetaById?.has(preset.id) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyShareLink(preset.id)}
+                              title={`Copy shareable link (/o/${preset.id})`}
+                              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] px-1.5 text-[11px] font-medium text-[#347252] transition hover:bg-[#347252]/10 cursor-pointer"
+                            >
+                              {copiedId === preset.id ? (
+                                <>
+                                  <Check className="h-3 w-3 shrink-0" />
+                                  <span className="hidden sm:inline">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="h-3 w-3 shrink-0" />
+                                  <span className="hidden sm:inline">Share</span>
+                                </>
+                              )}
+                            </button>
+                          ) : customIds?.has(preset.id) ? (
                             <a
                               href={buildContributeIssueUrl(preset)}
                               target="_blank"
@@ -1881,7 +1984,7 @@ export function ExploreGallery({
                               <Share2 className="h-3 w-3 shrink-0" />
                               <span className="hidden sm:inline">Contribute</span>
                             </a>
-                          )}
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => onOpenInStudio(preset)}
@@ -1923,10 +2026,11 @@ export function ExploreGallery({
                           isGeneratingRemixes={isGeneratingRemixes}
                           aiRemixModeLabel={aiRemixModeLabel}
                           isDraftSavedToGallery={isDraftSavedToGallery}
+                          isPublishingDraft={isPublishingDraft}
                           onGenerateAiRemixes={() => void handleGenerateAiRemixes()}
                           onApplyAiRemixIdea={handleApplyAiRemixIdea}
                           onSaveDraftToGallery={
-                            onAddToGallery ? handleSaveDraftToGallery : undefined
+                            onAddToGallery ? () => void handleSaveDraftToGallery() : undefined
                           }
                           onToggleExplode={() =>
                             setTwistExplode((prev) => (prev > 0.2 ? 0 : 0.85))
@@ -1985,10 +2089,11 @@ export function ExploreGallery({
               isGeneratingRemixes={isGeneratingRemixes}
               aiRemixModeLabel={aiRemixModeLabel}
               isDraftSavedToGallery={isDraftSavedToGallery}
+              isPublishingDraft={isPublishingDraft}
               onGenerateAiRemixes={() => void handleGenerateAiRemixes()}
               onApplyAiRemixIdea={handleApplyAiRemixIdea}
               onSaveDraftToGallery={
-                onAddToGallery ? handleSaveDraftToGallery : undefined
+                onAddToGallery ? () => void handleSaveDraftToGallery() : undefined
               }
               onToggleExplode={() =>
                 setTwistExplode((prev) => (prev > 0.2 ? 0 : 0.85))
