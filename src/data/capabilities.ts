@@ -319,9 +319,39 @@ export const CAPABILITY_BY_ID: Record<string, CapabilityBlock> = Object.fromEntr
 
 export const FRICTION_MOMENTS: FrictionMoment[] = [
   {
+    id: "watch-while-away",
+    title: "Watch something slow while I'm elsewhere",
+    subtitle: "Catch running toilets, 3D print spaghetti, wet laundry, or dry plant soil automatically.",
+    whyPhoneFails:
+      "You only notice a leak, failed print, or forgotten washer hours later when the bill or smell arrives.",
+    recommendedCapabilityIds: ["wifi-glance", "ambient-glow", "imu-compass"],
+    suggestedFormArchetype: "field-radio",
+    suggestedAntiFeatures: ["Zero phone app", "Under $65 total"],
+  },
+  {
+    id: "shared-household-fact",
+    title: "Show the whole household one shared fact",
+    subtitle: "Did anyone feed the dog? Is the washer empty? Is office air stale? One glance answers everyone.",
+    whyPhoneFails:
+      "A phone notification hits one person's pocket; a physical light or needle in the kitchen answers the whole house.",
+    recommendedCapabilityIds: ["ambient-glow", "air-atmosphere", "wifi-glance"],
+    suggestedFormArchetype: "screenless-totem",
+    suggestedAntiFeatures: ["No screen — ambient only", "Zero phone app"],
+  },
+  {
+    id: "aging-parent-checkin",
+    title: "Quiet check-in for an aging parent or remote family",
+    subtitle: "Warm morning light triggered by kitchen motion — zero cameras, zero awkward check-in calls.",
+    whyPhoneFails:
+      "Cameras feel invasive and daily 'are you okay?' texts turn care into surveillance.",
+    recommendedCapabilityIds: ["ambient-glow", "wifi-glance", "mmwave-radar"],
+    suggestedFormArchetype: "screenless-totem",
+    suggestedAntiFeatures: ["No screen — ambient only", "Zero phone app"],
+  },
+  {
     id: "kids-bedtime-magic",
-    title: "Screen-free bedtime & morning magic for kids",
-    subtitle: "Wooden tokens, warm glow, and gentle voices — no tablets or glowing feeds.",
+    title: "Screen-free bedtime & music player for kids",
+    subtitle: "Wooden NFC tokens playing your own recorded stories or albums — no tablets, no subscriptions.",
     whyPhoneFails:
       "Handing a kid a phone for a 10-minute story turns into a 40-minute battle over autoplay videos.",
     recommendedCapabilityIds: ["nfc-tokens", "i2s-voice", "ambient-glow"],
@@ -329,54 +359,24 @@ export const FRICTION_MOMENTS: FrictionMoment[] = [
     suggestedAntiFeatures: ["Zero phone app", "No screen — ambient only", "Kid-droppable (no loose magnets)"],
   },
   {
-    id: "phone-out-of-room",
-    title: "A physical ritual that keeps my phone out of the room",
-    subtitle: "Heavy brass detents, paper-like ink, and silent haptic cues for deep work or sleep.",
+    id: "ambient-home-sense",
+    title: "True office CO2 & air quality cue (no dashboards)",
+    subtitle: "Real photoacoustic CO2 sensing with one clear action: open a window before brain fog hits.",
     whyPhoneFails:
-      "Using your phone as a timer or alarm drags notifications, email, and doomscrolling onto your desk or nightstand.",
-    recommendedCapabilityIds: ["epaper-ink", "rotary-ring", "haptic-clicks"],
+      "Nobody opens a smart-home chart mid-afternoon to check room CO2 — the desk object itself should tell you.",
+    recommendedCapabilityIds: ["air-atmosphere", "ambient-glow", "epaper-ink"],
     suggestedFormArchetype: "walnut-monolith",
-    suggestedAntiFeatures: ["Zero phone app", "Weeks of battery life"],
-  },
-  {
-    id: "paper-tickets-counter",
-    title: "Tangible paper tickets & micro-surprises on the kitchen counter",
-    subtitle: "Press one satisfying key and tear off a real thermal-printed daily mission or note.",
-    whyPhoneFails:
-      "Digital to-do lists vanish the second you lock your screen — a paper stub in your pocket actually gets done.",
-    recommendedCapabilityIds: ["thermal-printer", "wifi-glance", "haptic-clicks"],
-    suggestedFormArchetype: "paper-dispenser",
-    suggestedAntiFeatures: ["Zero phone app", "No screen — ambient only"],
+    suggestedAntiFeatures: ["Zero phone app", "Zero soldering (plug & play)"],
   },
   {
     id: "offgrid-adventure",
-    title: "Off-grid adventure & outdoor play with zero cell reception",
-    subtitle: "2-mile LoRa pings, true compass bearings, and storm barometer for trails & ski slopes.",
+    title: "Off-grid check-in radio with zero cell service",
+    subtitle: "2-mile 915MHz LoRa pings and compass bearings for ski slopes, trails, and festivals.",
     whyPhoneFails:
-      "Phones lose signal at the trailhead, die in the cold, and turn outdoor time into staring at glass.",
-    recommendedCapabilityIds: ["lora-offgrid", "imu-compass", "air-atmosphere"],
+      "Phones lose signal at the trailhead and die in freezing weather.",
+    recommendedCapabilityIds: ["lora-offgrid", "imu-compass", "haptic-clicks"],
     suggestedFormArchetype: "field-radio",
     suggestedAntiFeatures: ["Zero phone app", "Weeks of battery life"],
-  },
-  {
-    id: "ambient-home-sense",
-    title: "Quiet ambient home awareness without another dashboard",
-    subtitle: "mmWave radar + air quality expressed through warm breathing light instead of charts.",
-    whyPhoneFails:
-      "Nobody opens a smart-home app to check room CO2 or remember to pause — the room itself should gently signal you.",
-    recommendedCapabilityIds: ["mmwave-radar", "ambient-glow", "air-atmosphere"],
-    suggestedFormArchetype: "screenless-totem",
-    suggestedAntiFeatures: ["No screen — ambient only", "Zero phone app"],
-  },
-  {
-    id: "pocket-instrument",
-    title: "Playful pocket instrument I can jam on in 30 seconds",
-    subtitle: "Instant-boot mechanical chord keys, rotary tempo dial, and real I2S speaker.",
-    whyPhoneFails:
-      "Music apps bury joy under Bluetooth latency, touchscreen glass, and incoming text banners.",
-    recommendedCapabilityIds: ["i2s-voice", "rotary-ring", "offline-hermit"],
-    suggestedFormArchetype: "exposed-pcb",
-    suggestedAntiFeatures: ["Zero phone app", "Under $65 total"],
   },
 ];
 

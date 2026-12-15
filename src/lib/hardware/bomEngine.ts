@@ -234,6 +234,26 @@ function buildWiring(design: DeviceDesign, components: CatalogComponent[]): Wiri
     pushWire(`${mcuLabel} GND`, "58mm Thermal Printer GND", "Common GND", "#1E293B", "GND");
   }
 
+  // Magnetic Door / Lid Reed Switch (GPIO Active-Low)
+  if (components.some((c) => c.id === "reed-switch")) {
+    pushWire("Magnetic Reed Switch (Lead A)", `${mcuLabel} D4`, "INPUT_PULLUP Door State", "#F97316", "GPIO");
+    pushWire("Magnetic Reed Switch (Lead B)", `${mcuLabel} GND`, "Common GND", "#1E293B", "GND");
+  }
+
+  // Mini PIR Motion Sensor (on local or remote XIAO node)
+  if (components.some((c) => c.id === "pir-motion")) {
+    const pirHost = components.some((c) => c.id === "xiao-remote-node")
+      ? "2nd XIAO ESP32S3 Node"
+      : mcuLabel;
+    pushWire("Mini PIR Motion OUT", `${pirHost} D2`, "3.3V Motion Trigger", "#10B981", "GPIO");
+    pushWire("Mini PIR Motion VCC/GND", `${pirHost} 3V3 / GND`, "3.3V Sensor Power", "#EF4444", "PWR");
+  }
+
+  // Remote Wi-Fi Peer Node (e.g. Mum's Up Light)
+  if (components.some((c) => c.id === "xiao-remote-node")) {
+    pushWire("2nd XIAO ESP32S3 Node", `${mcuLabel} (Home Lamp)`, "Wi-Fi HTTPS / MQTT Ping", "#3B82F6", "I2C");
+  }
+
   // Audio
   if (design.modules.audioId === "max98357a-speaker") {
     pushWire(`${mcuLabel} BAT Rail`, "MAX98357A VIN", "VBAT 3.7V Direct", "#EF4444", "PWR");

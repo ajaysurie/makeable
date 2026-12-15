@@ -438,11 +438,13 @@ function buildGaugePortraitObject(
   faceMesh.position.z = (m.faceplateFrontZ + 0.08) * MM_TO_WORLD;
   dialGroup.add(faceMesh);
 
-  // Beveled vermilion needle poised at 63% (-75° + 150° * 0.63 = +19.5°)
+  // Beveled vermilion needle poised at AM FED (0°) for Dog Fed Dial, or 63% (+19.5°) default
   const scale = m.diameterMm / 118;
   const needlePivot = new THREE.Group();
   needlePivot.position.set(0, 0, m.needleZ * MM_TO_WORLD);
-  const needleAngleRad = THREE.MathUtils.degToRad(-75 + 150 * 0.63);
+  const needleAngleRad = THREE.MathUtils.degToRad(
+    design.features?.gaugeUnitLabel === "DOG FED" ? 0 : -75 + 150 * 0.63,
+  );
   needlePivot.rotation.z = -needleAngleRad;
 
   const needleGeo = trackGeo(disp, createGaugeNeedleGeometry(scale));

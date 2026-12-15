@@ -114,11 +114,16 @@ function synthesizeWorthPrintingChecks(
   const hasLoRa =
     design.features?.hasAntenna ||
     stage1Components.some((c) => c.id === "lora-915-radio");
+  const hasSoil = stage1Components.some((c) => c.id === "stemma-soil");
+  const hasCamera = design.modules.computeId === "xiao-esp32s3-sense";
+  const hasCo2 = stage1Components.some((c) => c.id === "scd40-co2");
+  const hasReed = stage1Components.some((c) => c.id === "reed-switch");
+  const hasPir = stage1Components.some((c) => c.id === "pir-motion");
   const hasColor = stage1Components.some((c) => c.id === "tcs34725-color");
   const hasIrTemp = stage1Components.some((c) => c.id === "mlx90614-ir-temp");
   const hasNfc =
     design.features?.hasNfcLandingPad ||
-    stage1Components.some((c) => c.id === "ntag215-pack");
+    stage1Components.some((c) => c.id === "ntag215-pack" || c.id === "pn532-nfc");
   const hasSpeaker = design.modules.audioId === "max98357a-speaker";
   const hasLights = stage1Components.some((c) =>
     ["neopixel-ring-24", "neopixel-stick-8", "neopixel-jewel"].includes(c.id),
@@ -126,12 +131,24 @@ function synthesizeWorthPrintingChecks(
   const printSpec = `${design.printGramsEst}g of ${design.printFilament} (~${design.printHoursEst.toFixed(1)}h)`;
 
   let check1: string;
-  if (hasServo || design.form === "gauge") {
+  if (hasCamera) {
+    check1 = `Clip the bare ${mcu} over USB-C in front of your real target (meter dial or print bed), snap 3 test photos, and confirm your vision model reads them accurately with zero glare.`;
+  } else if (hasSoil) {
+    check1 = `Plug the ${mcu} and capacitive STEMMA soil probe into USB-C, stick it in a real pot for 2 days, and confirm the dry threshold triggers cleanly and clears after watering.`;
+  } else if (hasCo2) {
+    check1 = `Daisy-chain ${mcu} + SCD-40 CO2 + OLED over STEMMA QT (zero soldering) and verify readings rise past 1,200 ppm with the door closed and drop cleanly when you crack a window.`;
+  } else if (hasPir) {
+    check1 = `Plug both boards into USB-C chargers at your desk, wave past the PIR sensor, and confirm the indicator glows reliably and shows an offline state if unplugged.`;
+  } else if (hasReed && hasServo) {
+    check1 = `Tape a paper arrow onto the SG90 horn and tape the reed switch onto the lid/door over USB-C — confirm opening flips the needle and auto-resets on schedule.`;
+  } else if (hasReed) {
+    check1 = `Tape the vibration/door reed switch onto the appliance over USB-C and confirm the light pulses when done and clears ONLY when the door opens.`;
+  } else if (hasServo || design.form === "gauge") {
     check1 = `Tape a cut-out paper arrow onto the SG90 servo horn and power the ${mcu} over USB-C — verify every station reads cleanly from across the room and rests silent after detaching PWM.`;
   } else if (hasPrinter) {
     check1 = `Wire the 58mm thermal printer to 5V/2A + ${mcu} TX and print 3 bare test slips on your desk to verify crisp dark text and comfortable tear angle.`;
   } else if (hasIrTemp || design.form === "tray") {
-    check1 = `Balance your daily mug over the bare IR temperature eye on two pencils over USB-C — log the exact underside reading when the drink tastes right to you.`;
+    check1 = `Test the bare IR temperature eye over USB-C against your real surface to verify stable readings before printing the dish.`;
   } else if (hasColor || design.form === "wand") {
     check1 = `Rubber-band the ${mcu} and nose sensor onto a wooden ruler over USB-C — test against 5 real surfaces and verify a paper/tape shroud blocks room glare.`;
   } else if (hasNfc) {

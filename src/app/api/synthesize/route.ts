@@ -72,6 +72,9 @@ const VALID_THEMES = new Set<DeviceDesign["display"]["theme"]>([
   "daybreak",
   "bloom",
   "whyfinder",
+  "watermeter",
+  "printwatcher",
+  "airmonitor",
   "custom",
 ]);
 const VALID_FILAMENTS = new Set<DeviceDesign["printFilament"]>([

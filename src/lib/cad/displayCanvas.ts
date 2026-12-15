@@ -1170,6 +1170,145 @@ function drawChit(
   ctx.textAlign = "left";
 }
 
+function drawWaterMeter(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.06);
+  const gallons = 48219 + Math.max(0, sim.completedCount * 3);
+  const leakSim = sim.completedCount % 3 === 1;
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.075)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("WATER METER · AI CAM", pad, pad);
+
+  const pulse = 0.55 + 0.45 * Math.sin(timeSec * 3.5);
+  ctx.fillStyle = leakSim ? "#FA511B" : "#38BDF8";
+  ctx.globalAlpha = pulse;
+  ctx.beginPath();
+  ctx.arc(w - pad - 6, pad + h * 0.036, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = p.fg;
+  ctx.font = `700 ${Math.round(h * 0.24)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${gallons.toLocaleString("en-US")} GAL`, pad, h * 0.48);
+
+  ctx.fillStyle = leakSim ? "#FA511B" : p.secondary;
+  ctx.font = `700 ${Math.round(h * 0.1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText(
+    leakSim ? "3AM FLOW ALERT · CHECK TOILET" : "0.0 GPM OVERNIGHT · NO LEAK",
+    pad,
+    h - pad * 0.7,
+  );
+}
+
+function drawPrintWatcher(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.065);
+  const alertMode = !sim.isRunning || sim.completedCount % 3 === 1;
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.062)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("3D PRINT WATCHER", pad, pad);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = alertMode ? "#FA511B" : "#52C78E";
+  ctx.fillText(alertMode ? "STOP SENT" : "PLUG ARMED", w - pad, pad);
+  ctx.textAlign = "left";
+
+  ctx.fillStyle = alertMode ? "#FA511B" : p.fg;
+  ctx.font = `700 ${Math.round(h * 0.165)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(alertMode ? "SPAGHETTI!" : "LAYER 142 · OK", pad, h * 0.42);
+
+  // Confidence bar
+  const barY = Math.round(h * 0.6);
+  const barW = w - pad * 2;
+  ctx.fillStyle = p.surface;
+  ctx.beginPath();
+  ctx.roundRect(pad, barY, barW, 14, 4);
+  ctx.fill();
+  ctx.fillStyle = alertMode ? "#FA511B" : "#52C78E";
+  ctx.beginPath();
+  ctx.roundRect(pad, barY, Math.round(barW * (alertMode ? 0.94 : 0.98)), 14, 4);
+  ctx.fill();
+
+  const nextCheck = 180 - (Math.floor(timeSec) % 180);
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.058)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText(
+    alertMode ? "SMART PLUG CUT · CHECK BED" : `AI CHECK 98% · NEXT IN ${nextCheck}S`,
+    pad,
+    h - pad * 0.7,
+  );
+}
+
+function drawAirMonitor(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: Palette,
+  sim: DeviceSimulationState,
+  timeSec: number,
+): void {
+  const pad = Math.round(w * 0.065);
+  const stuffy = sim.completedCount % 2 === 1;
+  const co2 = stuffy
+    ? 1340 + Math.round(Math.sin(timeSec * 0.8) * 18)
+    : 740 + Math.round(Math.sin(timeSec * 0.8) * 12);
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.062)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "top";
+  ctx.fillText("SCD-40 TRUE CO2", pad, pad);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = stuffy ? "#FA511B" : "#52C78E";
+  ctx.fillText(stuffy ? "STUFFY" : "FRESH", w - pad, pad);
+  ctx.textAlign = "left";
+
+  ctx.fillStyle = stuffy ? "#FA511B" : p.fg;
+  ctx.font = `700 ${Math.round(h * 0.21)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${co2} PPM`, pad, h * 0.42);
+
+  // Actionable cue pill
+  const pillY = Math.round(h * 0.6);
+  ctx.fillStyle = stuffy ? "rgba(250, 81, 27, 0.24)" : p.surface;
+  ctx.beginPath();
+  ctx.roundRect(pad, pillY, w - pad * 2, Math.round(h * 0.16), 6);
+  ctx.fill();
+  ctx.fillStyle = stuffy ? "#FA511B" : "#52C78E";
+  ctx.font = `700 ${Math.round(h * 0.078)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    stuffy ? "→ OPEN A WINDOW" : "AIR CLEAR · GOOD FOCUS",
+    pad + 12,
+    pillY + Math.round(h * 0.08),
+  );
+
+  ctx.fillStyle = p.muted;
+  ctx.font = `600 ${Math.round(h * 0.056)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textBaseline = "bottom";
+  ctx.fillText("71°F · 46% RH · PRESS MUTE TO TEST", pad, h - pad * 0.65);
+}
+
 function drawCustom(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -1282,6 +1421,15 @@ export function drawDeviceDisplay(
       break;
     case "whyfinder":
       drawWhyfinder(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "watermeter":
+      drawWaterMeter(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "printwatcher":
+      drawPrintWatcher(ctx, width, height, palette, sim, timeSec);
+      break;
+    case "airmonitor":
+      drawAirMonitor(ctx, width, height, palette, sim, timeSec);
       break;
     case "custom":
     default:

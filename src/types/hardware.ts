@@ -141,6 +141,9 @@ export interface DeviceDisplaySpec {
     | "daybreak"
     | "bloom"
     | "whyfinder"
+    | "watermeter"
+    | "printwatcher"
+    | "airmonitor"
     | "custom";
   resolution: [number, number];
   headline: string;

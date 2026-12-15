@@ -1236,6 +1236,20 @@ function GaugeAssembly({
     const norm = (angleDeg + 75) / 150;
     const scaleMax = design.features?.gaugeScaleMax ?? 100;
     const unit = (design.features?.gaugeUnitLabel ?? "CM").toUpperCase();
+    if (unit === "DOG FED") {
+      // Snap cleanly to the 3 bold 60° stations: HUNGRY (-60° -> 0.1), AM FED (0° -> 0.5), PM FED (+60° -> 0.9)
+      const station =
+        angleDeg < -25
+          ? { target: 0.1, label: "Dog Fed · HUNGRY" }
+          : angleDeg > 25
+            ? { target: 0.9, label: "Dog Fed · PM FED" }
+            : { target: 0.5, label: "Dog Fed · AM FED" };
+      onSimPatch?.({
+        gaugeTarget: station.target,
+        lastInteractionLabel: station.label,
+      });
+      return;
+    }
     onSimPatch?.({
       gaugeTarget: Number(norm.toFixed(3)),
       lastInteractionLabel: `Gauge · ${Math.round(norm * scaleMax)} ${unit}`,

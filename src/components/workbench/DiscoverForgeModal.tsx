@@ -95,12 +95,12 @@ const CATEGORY_TABS: { id: CapabilityCategory; label: string; icon: LucideIcon }
 ];
 
 const MOMENTS: Record<string, [string, LucideIcon]> = {
+  "watch-while-away": ["Watch while away", Eye],
+  "shared-household-fact": ["Household status", Sparkles],
+  "aging-parent-checkin": ["Quiet check-in", CloudSun],
   "kids-bedtime-magic": ["Screen-free kids", Moon],
-  "phone-out-of-room": ["No-phone desk", Disc3],
-  "paper-tickets-counter": ["Kitchen & paper", StickyNote],
-  "offgrid-adventure": ["Off-grid trail", Mountain],
-  "ambient-home-sense": ["Ambient home", CloudSun],
-  "pocket-instrument": ["Pocket music", KeyboardMusic],
+  "ambient-home-sense": ["True CO2 air", Wind],
+  "offgrid-adventure": ["Off-grid radio", Mountain],
 };
 
 const CAPABILITIES: Record<string, [string, LucideIcon]> = {

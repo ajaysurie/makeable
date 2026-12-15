@@ -146,88 +146,62 @@ const WORLD_FILTERS: Array<{ id: "all" | ObjectWorld; label: string }> = [
 ];
 
 const FALLBACK_WORLD: Record<string, ObjectWorld> = {
-  wane: "light",
-  lantern: "light",
-  omen: "kinetic",
-  gauge: "kinetic",
-  magpie: "field",
-  wand: "field",
-  sip: "surface",
-  tray: "surface",
-  chit: "surface",
+  "plant-watcher": "surface",
+  "laundry-nag": "light",
+  "dog-fed": "kinetic",
+  "mums-up": "light",
+  "water-meter": "field",
+  "print-watcher": "field",
+  "air-monitor": "surface",
   touchstone: "sound",
-  beacon: "field",
-  hearth: "light",
-  loom: "sound",
-  plinth: "paper",
+  lantern: "light",
+  gauge: "kinetic",
+  wand: "field",
+  tray: "surface",
 };
 
 const FALLBACK_LITERAL: Record<string, string> = {
-  wane: "20-Min Reading Hourglass",
-  lantern: "20-Min Reading Hourglass",
-  omen: "Knock-to-Check Weather Needle",
-  gauge: "Knock-to-Check Weather Needle",
-  magpie: "Color-Stealing Musical Stick",
-  wand: "Color-Stealing Musical Stick",
-  sip: "Mug-Temp Light Dish",
-  tray: "Mug-Temp Light Dish",
-  chit: "Live Office Air & VOC Display",
-  touchstone: "Screen-Free NFC Audio Player",
-  beacon: "2-Mile Off-Grid LoRa Radio",
-  hearth: "Radar Ambient Wall Glow",
-  loom: "4-Key Pocket Chord Synth",
-  plinth: "e-Ink Pomodoro Desk Timer",
+  "plant-watcher": "Soil Moisture & Watering Stake",
+  "laundry-nag": "Washer-Done Door Reminder",
+  "dog-fed": "Auto-Reset Feeding Needle",
+  "mums-up": "Camera-Free Morning Check-In Lamp",
+  "water-meter": "AI Leak & Toilet-Run Watcher",
+  "print-watcher": "AI Spaghetti & Failure Guard",
+  "air-monitor": "True CO₂ Open-a-Window Cue",
+  touchstone: "Screen-Free Kids Audio Player",
 };
 
 const FALLBACK_HOOK: Record<string, string> = {
-  wane: "Flip it over for 20 minutes of warm reading light that slowly drains away",
-  lantern: "Flip it over for 20 minutes of warm reading light that slowly drains away",
-  omen: "Knock twice on the bezel and the brass needle points to minutes until rain",
-  gauge: "Knock twice on the bezel and the brass needle points to minutes until rain",
-  magpie: "Point at any surface to sample its color and play it back as a synth note",
-  wand: "Point at any surface to sample its color and play it back as a synth note",
-  sip: "Set your mug down and the light ring glows when it hits sipping temperature",
-  tray: "Set your mug down and the light ring glows when it hits sipping temperature",
-  chit: "Tracks stuffy office air, temp, and humidity — glows amber when you need fresh air",
-  touchstone: "Tap a wooden NFC token on top to play stories or music with zero screen",
-  beacon: "Send off-grid messages and compass pings up to 2 miles with no cell service",
-  hearth: "Soft wall lamp that wakes gently when mmWave radar senses you enter",
-  loom: "Tap four mechanical keys to play pocket chords and loop quick riffs",
-  plinth: "Twist the brass dial to start a silent e-ink focus block on your desk",
+  "plant-watcher": "Stays dark while soil is happy; glows warm amber when your plant actually needs water",
+  "laundry-nag": "Pulses on the wall when the wash finishes and only clears when the washer door opens",
+  "dog-fed": "Physical needle flips to FED when the kibble bin opens, then resets before the next meal",
+  "mums-up": "Glows warm on your shelf once your parent's kitchen sees morning motion — zero cameras",
+  "water-meter": "Clips over your existing water meter dial and alerts you before a running toilet costs $400",
+  "print-watcher": "Watches your print bed with an AI vision model and cuts smart-plug power if spaghetti starts",
+  "air-monitor": "Measures true room CO₂ and flashes one clear cue — open a window — before brain fog hits",
+  touchstone: "Drop a wooden token to play your own recorded bedtime stories — zero screen, zero app",
 };
 
 const FALLBACK_TAG: Record<string, string> = {
-  wane: "FLUTED LAMP · FLIP SENSOR",
-  lantern: "FLUTED LAMP · FLIP SENSOR",
-  omen: "NO SCREEN · SERVO NEEDLE",
-  gauge: "NO SCREEN · SERVO NEEDLE",
-  magpie: "COLOR SENSOR · SYNTH",
-  wand: "COLOR SENSOR · SYNTH",
-  sip: "TEMP SENSOR · LED RING",
-  tray: "TEMP SENSOR · LED RING",
-  chit: "BME680 VOC · 1.3\" OLED",
-  touchstone: "NFC READER · SPEAKER",
-  beacon: "915MHZ LORA · NO CELL",
-  hearth: "24GHZ RADAR · WALL LED",
-  loom: "4 MECH KEYS · AUDIO",
-  plinth: "E-INK SCREEN · BRASS DIAL",
+  "plant-watcher": "SOIL PROBE · LED BAR",
+  "laundry-nag": "VIBRATION · DOOR SWITCH",
+  "dog-fed": "BIN SWITCH · SERVO NEEDLE",
+  "mums-up": "2× ESP32 · MOTION LAMP",
+  "water-meter": "ESP32 CAMERA · AI VISION",
+  "print-watcher": "ESP32 CAMERA · AUTO STOP",
+  "air-monitor": "TRUE SCD40 CO2 · OLED",
+  touchstone: "NFC TOKENS · SPEAKER",
 };
 
 const FALLBACK_BACKDROP: Record<string, string> = {
-  wane: "#DDD4C5",
-  lantern: "#DDD4C5",
-  omen: "#E8E5DA",
-  gauge: "#E8E5DA",
-  magpie: "#DBE1DE",
-  wand: "#DBE1DE",
-  sip: "#E6DCD0",
-  tray: "#E6DCD0",
-  chit: "#DFECE5",
+  "plant-watcher": "#DCE4DC",
+  "laundry-nag": "#D9E0E6",
+  "dog-fed": "#E8E3D8",
+  "mums-up": "#DDD4C5",
+  "water-meter": "#D6E1E4",
+  "print-watcher": "#DCE0DD",
+  "air-monitor": "#DFECE5",
   touchstone: "#E0D5C4",
-  beacon: "#D8DFDF",
-  hearth: "#D5D0C8",
-  loom: "#D4D6D0",
-  plinth: "#EAE5D9",
 };
 
 const SWATCH_STYLES: Record<MaterialId, React.CSSProperties> = {
@@ -1602,7 +1576,7 @@ export function ExploreGallery({
               Explore Objects
             </h1>
             <p className="mt-1.5 text-[13.5px] text-[#62635D] lg:text-[14.5px]">
-              Real hardware builds you can test bare on your desk for ~$20–$45 before printing anything.
+              Useful hardware builds you can test bare on your desk for ~$20–$70 before printing anything.
             </p>
           </div>
 

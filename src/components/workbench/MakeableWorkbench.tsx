@@ -110,10 +110,10 @@ const INITIAL_SIM: DeviceSimulationState = {
 };
 
 const FORM_INTERACTION_HINTS: Partial<Record<DeviceDesign["form"], string>> = {
-  lantern: "Click chimney or drag the brass ring",
-  gauge: "Point anywhere on the dial scale",
-  tray: "Click the dish to set down a cup",
-  wand: "Press the orange trigger to scan",
+  lantern: "Click the lamp to preview morning glow",
+  gauge: "Click the dial to flip HUNGRY / AM FED / PM FED",
+  tray: "Click the dish to preview status",
+  wand: "Press the orange trigger to check moisture",
 };
 
 function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
@@ -127,9 +127,10 @@ function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
     };
   }
   if (design.form === "gauge") {
+    const isDogFed = design.features?.gaugeUnitLabel === "DOG FED";
     return {
       ...INITIAL_SIM,
-      gaugeTarget: 0.63,
+      gaugeTarget: isDogFed ? 0.5 : 0.63,
     };
   }
   if (design.form === "tray") {

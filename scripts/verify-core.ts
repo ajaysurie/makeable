@@ -16,8 +16,8 @@ import {
 } from "../src/lib/llm/rateLimit";
 
 async function main() {
-  // 1. All 10 presets: valid BOM, Stage 1 < Stage 2, and enclosure fit
-  assert.equal(STARTER_PRESETS.length, 10, "Expected 10 starter presets");
+  // 1. All 8 real-world flagship presets: valid BOM, Stage 1 <= Stage 2, and enclosure fit
+  assert.equal(STARTER_PRESETS.length, 8, "Expected 8 flagship starter presets");
   for (const preset of STARTER_PRESETS) {
     assert.ok(preset.literalTitle && preset.literalTitle.length > 3, `Missing literalTitle on ${preset.id}`);
     const analysis = analyzeBom(preset);
@@ -33,8 +33,20 @@ async function main() {
     assert.ok(plan.worthPrintingChecks.length >= 3, `Expected >= 3 Stage 1 checks for ${preset.id}`);
   }
 
-  // 2. All 4 non-box procedural CAD assemblies pass watertight 2-manifold & FDM lint
-  for (const preset of STARTER_PRESETS.filter((p) => isNonBoxForm(p.form))) {
+  // 2. All 4 non-box procedural CAD assemblies (lantern, gauge, wand + synthetic tray) pass watertight 2-manifold & FDM lint
+  const syntheticTray = {
+    ...STARTER_PRESETS[0],
+    id: "synthetic-tray-check",
+    form: "tray" as const,
+    dimensions: { width: 108, depth: 108, height: 18, radius: 54, wall: 2.2 },
+    features: { hasThermalRing: true, dishDepthMm: 4 },
+  };
+  const nonBoxChecks = [
+    ...STARTER_PRESETS.filter((p) => isNonBoxForm(p.form)),
+    syntheticTray,
+  ];
+  assert.equal(nonBoxChecks.length, 4, "Expected all 4 non-box CAD shells verified");
+  for (const preset of nonBoxChecks) {
     const asm = buildNonBoxAssembly(preset);
     assert.ok(asm.bottom.getAttribute("position").count > 100, `Empty bottom mesh on ${preset.id}`);
     assert.ok(asm.top.getAttribute("position").count > 100, `Empty top mesh on ${preset.id}`);
@@ -47,7 +59,7 @@ async function main() {
     asm.top.dispose();
   }
 
-  // 3. All 50 (10 presets x 5 twists) produce immutable valid designs
+  // 3. All 40 (8 presets x 5 twists) produce immutable valid designs
   for (const preset of STARTER_PRESETS) {
     for (const mut of TWIST_MUTATIONS) {
       const partner =
@@ -88,7 +100,7 @@ async function main() {
   const byok = await checkServerAiRateLimit(req, { isServerFunded: false, isLocalhost: false });
   assert.equal(byok.allowed, true);
 
-  console.log("✓ Makeable core verification passed (10 presets, 4 non-box 2-manifold CAD shells, 50 twists, frontier LLM & rate limits)");
+  console.log("✓ Makeable core verification passed (8 flagship presets, 4 non-box 2-manifold CAD shells, 40 twists, frontier LLM & rate limits)");
 }
 
 main().catch((err) => {

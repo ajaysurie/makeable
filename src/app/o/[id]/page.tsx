@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { STARTER_PRESETS } from "@/data/presets";
+import { getPresetById } from "@/data/presets";
 import {
   getCommunityObjectById,
   listCommunityObjects,
@@ -10,7 +10,7 @@ import { MakeableWorkbench } from "@/components/workbench/MakeableWorkbench";
 export const dynamic = "force-dynamic";
 
 async function resolveSharedObject(id: string) {
-  const starter = STARTER_PRESETS.find((p) => p.id === id);
+  const starter = getPresetById(id);
   if (starter) {
     return { design: starter, creatorName: null };
   }

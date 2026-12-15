@@ -1269,11 +1269,30 @@ export function createAnalogDialTexture(
   ctx.stroke();
 
   const isRainBarometer = unitLabel === "RAIN MIN";
+  const isDogFedDial = unitLabel === "DOG FED";
 
   // 2. Crisp tick marks from -75° to +75°
   ctx.strokeStyle = ink;
   ctx.lineCap = "butt";
-  if (isRainBarometer) {
+  if (isDogFedDial) {
+    // 3 bold, unmistakably legible stations 60° apart: HUNGRY · AM FED · PM FED
+    const dogAngles = [-60, 0, 60];
+    for (let i = 0; i <= 12; i++) {
+      const deg = -60 + i * 10;
+      const a = THREE.MathUtils.degToRad(deg);
+      const isMajor = dogAngles.includes(deg);
+      const tickLen = isMajor ? 6.4 : 2.2;
+      const tickW = isMajor ? 0.85 : 0.24;
+      const rOuter = scaleOuterR;
+      const rInner = scaleOuterR - tickLen;
+      ctx.strokeStyle = deg === -60 ? "#D94B2B" : isMajor ? "#2E6F4E" : ink;
+      ctx.lineWidth = tickW * pxPerMm;
+      ctx.beginPath();
+      ctx.moveTo(half + rOuter * Math.sin(a) * pxPerMm, half - rOuter * Math.cos(a) * pxPerMm);
+      ctx.lineTo(half + rInner * Math.sin(a) * pxPerMm, half - rInner * Math.cos(a) * pxPerMm);
+      ctx.stroke();
+    }
+  } else if (isRainBarometer) {
     // Fable 5.2 barometer scale: 7 honest stations 25° apart (matching ~3° SG90 deadband)
     for (let i = 0; i <= 24; i++) {
       const v = i / 24;
@@ -1316,14 +1335,27 @@ export function createAnalogDialTexture(
   }
 
   // 3. Crisp IBM Plex Mono labels (radius 34.0mm)
-  const labelRadiusMm = isRainBarometer ? 33.4 : 34.5;
-  const labelFontPx = Math.round((isRainBarometer ? 4.4 : 5.1) * pxPerMm);
+  const labelRadiusMm = isDogFedDial ? 32.2 : isRainBarometer ? 33.4 : 34.5;
+  const labelFontPx = Math.round((isDogFedDial ? 4.3 : isRainBarometer ? 4.4 : 5.1) * pxPerMm);
   ctx.fillStyle = ink;
-  ctx.font = `500 ${labelFontPx}px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.font = `600 ${labelFontPx}px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  if (isRainBarometer) {
+  if (isDogFedDial) {
+    const stations: Array<{ deg: number; label: string; color: string }> = [
+      { deg: -60, label: "HUNGRY", color: "#D94B2B" },
+      { deg: 0, label: "AM FED", color: "#2E6F4E" },
+      { deg: 60, label: "PM FED", color: "#2E6F4E" },
+    ];
+    for (const s of stations) {
+      const a = THREE.MathUtils.degToRad(s.deg);
+      const lx = half + labelRadiusMm * Math.sin(a) * pxPerMm;
+      const ly = half - labelRadiusMm * Math.cos(a) * pxPerMm;
+      ctx.fillStyle = s.color;
+      ctx.fillText(s.label, lx, ly);
+    }
+  } else if (isRainBarometer) {
     const rainLabels = ["NOW", "15", "30", "45", "60", "90", "DRY"];
     for (let step = 0; step < rainLabels.length; step++) {
       const v = step / (rainLabels.length - 1);
