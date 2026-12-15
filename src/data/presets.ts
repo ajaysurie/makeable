@@ -651,153 +651,128 @@ while True:
     synthesizedBy: "preset",
   },
 
-  // ── 05 · CHIT PRINTER (DESK THERMAL PRINTER) ───────────────────────────────
+  // ── 05 · DESK AIR MONITOR (DESK CO2 / VOC DISPLAY) ─────────────────────────
   {
     id: "chit",
-    code: "CP–05",
-    name: "Chit Printer",
-    literalTitle: "Mini Desk Receipt Printer",
-    categoryLabel: "ONE-BUTTON PAPER PRINTER",
+    code: "AQ–05",
+    name: "Desk Air Monitor",
+    literalTitle: "Live Office Air & VOC Display",
+    categoryLabel: "DESK AIR QUALITY MONITOR",
     tagline:
-      "Chit Printer is a matte ceramic desk wedge with one giant vermilion key — press to print a tear-off daily mission, chore stub, or note on paper.",
+      "Desk Air Monitor sits quietly under your monitor, reads live room VOCs, humidity, and temperature, and shifts its warm status ring amber when it's time to crack a window.",
     prompt:
-      "A screenless matte ceramic countertop printer with a top thermal receipt slot and a single satisfying vermilion mechanical switch that prints crisp ink-free paper tickets on demand.",
+      "A matte ceramic angled desktop air quality monitor with a crisp high-contrast 1.3-inch OLED readout, Bosch BME680 VOC/temp/humidity sensor, subtle diffused status LED ring, and USB-C power.",
     form: "desk",
     finish: "ceramic",
-    dimensions: { width: 96, depth: 82, height: 52, radius: 8, wall: 2.8 },
-    sparkVibe: 3,
+    dimensions: { width: 92, depth: 74, height: 42, radius: 8, wall: 2.6 },
+    sparkVibe: 2,
     buildMode: "breakouts",
     display: {
-      enabled: false,
+      enabled: true,
       tech: "oled",
-      theme: "chit",
+      theme: "custom",
       resolution: [128, 64],
-      headline: "CHIT PRINTER",
-      subline: "58MM THERMAL PAPER",
-      accentHex: "#FF5A1F",
+      headline: "AIR · GOOD",
+      subline: "71°F · 46% RH · LOW VOC",
+      accentHex: "#347252",
     },
     controls: {
       hasEncoder: false,
       encoderKnurled: false,
       keyCount: 1,
-      keyLabels: ["PRINT"],
+      keyLabels: ["MODE"],
       accentKeyIndex: 0,
     },
     modules: {
       computeId: "feather-esp32s3",
-      displayId: "thermal-printer-58mm",
+      displayId: "oled-13",
       encoderId: null,
       keysId: "kailh-choc-keys",
-      sensorIds: [],
-      audioId: "piezo-buzzer",
-      batteryId: "lipo-2000",
+      sensorIds: ["bme680", "neopixel-jewel"],
+      audioId: null,
+      batteryId: null,
       useMagnets: false,
     },
     features: {
-      hasThermalPaperSlot: true,
+      hasAmbientLightMatrix: true,
+      ambientGlowHex: "#6EE7B7",
     },
-    world: "paper",
-    galleryHook: "Press one key to print chores, notes, or daily prompts on paper",
-    physicalTag: "58MM THERMAL PAPER",
-    backdropHex: "#E9DED3",
+    world: "surface",
+    galleryHook: "Tracks stuffy office air, temp, and humidity — glows amber when you need fresh air",
+    physicalTag: "BME680 VOC · 1.3\" OLED",
+    backdropHex: "#DFECE5",
     productBrief: {
       moment:
-        "Kitchen-counter clarity: turning vague intentions, errands, or morning surprises into a physical paper slip you actually carry.",
+        "Mid-afternoon brain fog in a closed home office — knowing the exact minute room air goes stale without checking an app.",
       ritual:
-        "Tap the single vermilion key once while coffee brews. Chit Printer chirps softly, feeds 7cm of warm 58mm paper out the top tear-bar, and gives you one crisp task, weather brief, or family prompt.",
+        "Glance under your monitor. Crisp monochrome numbers show live air score, temperature, and humidity while a recessed status glow stays soft green — shifting warm amber when you should crack a window. Tap the single key to cycle 24-hour trend or dim at night.",
       antiFeatures: [
-        "No screen — ambient only",
-        "Zero phone app",
+        "Zero phone app or cloud account",
+        "Zero soldering (100% STEMMA QT snap-together)",
+        "USB-C desk powered (no battery swaps)",
       ],
-      capabilityIds: ["thermal-printer", "wifi-glance", "haptic-clicks"],
+      capabilityIds: ["air-atmosphere", "ambient-glow", "offline-hermit"],
       howItWorks: [
-        "ESP32-S3 wakes on key press, grabs the day's queued note/weather/prompt over Wi-Fi (or draws from an offline deck), and formats 32-column ESC/POS text.",
-        "UART TX streams bitmap headers and text straight into a 58mm mini thermal receipt printer — zero ink cartridges ever.",
-        "A piezo chirp confirms the tear-off is ready, then the MCU drops back to deep sleep.",
+        "A Bosch BME680 environmental sensor connects via one STEMMA QT cable to measure VOC air quality, temperature, humidity, and barometric pressure.",
+        "A sharp 1.3-inch monochrome OLED renders large, glare-free readouts you can glance at from across your desk.",
+        "A diffused 7-LED NeoPixel Jewel softly washes the base vent green, warm amber, or vermilion when air quality drops.",
       ],
       shoppingSlots: [
         {
-          slotId: "ch-mcu",
-          role: "Wi-Fi Ticket Controller",
+          slotId: "aq-mcu",
+          role: "USB-C Brain",
           query: "ESP32-S3 Feather",
           preferredVendor: "adafruit",
-          why: "Fetches queued notes over Wi-Fi and drives the thermal printer over hardware UART.",
+          why: "Built-in STEMMA QT port lets you snap the air sensor and OLED together with zero soldering.",
           quantity: 1,
           meshPartId: "mcu",
         },
         {
-          slotId: "ch-printer",
-          role: "58mm Thermal Printer",
-          query: "mini thermal receipt printer",
+          slotId: "aq-sensor",
+          role: "VOC & Temp/Humidity Sensor",
+          query: "BME680 STEMMA QT",
           preferredVendor: "adafruit",
-          why: "Zero-ink ESC/POS receipt engine that mounts flush under the angled tear-bar.",
+          why: "Accurate indoor VOC gas resistance, temperature, and humidity on one I2C cable.",
+          quantity: 1,
+          meshPartId: "sensor",
+        },
+        {
+          slotId: "aq-oled",
+          role: "Glanceable Desk Screen",
+          query: "1.3 inch OLED STEMMA QT",
+          preferredVendor: "adafruit",
+          why: "High-contrast monochrome OLED stays razor-sharp in bright offices or dim rooms.",
           quantity: 1,
           meshPartId: "display",
         },
         {
-          slotId: "ch-switch",
-          role: "Single Action Switch",
-          query: "Kailh Choc low profile switch",
+          slotId: "aq-glow",
+          role: "Ambient Air Status Ring",
+          query: "NeoPixel Jewel 7 RGBW",
           preferredVendor: "adafruit",
-          why: "Confident tactile switch for the iconic solo vermilion PRINT key.",
+          why: "Gives peripheral-vision air quality cues without staring at numbers.",
           quantity: 1,
-          meshPartId: "keys",
-        },
-        {
-          slotId: "ch-piezo",
-          role: "Confirmation Chirp",
-          query: "piezo buzzer",
-          preferredVendor: "adafruit",
-          why: "Crisp Casio-style double pip when a ticket finishes feeding.",
-          quantity: 1,
-          meshPartId: "audio",
-        },
-        {
-          slotId: "ch-power",
-          role: "High-Current 5V Supply",
-          query: "5V 2A USB power supply",
-          preferredVendor: "adafruit",
-          why: "Thermal printheads pull 1.5–2A bursts while heating paper for dark, legible inkless print.",
-          quantity: 1,
-          meshPartId: "battery",
+          meshPartId: "light-ring",
         },
       ],
     },
-    silkscreenTop: "CP–05 // CHIT PRINTER",
-    firmwareStack: "CircuitPython 9 (adafruit_thermal_printer + wifi)",
-    firmwareSnippet: `import board, busio, digitalio, time
-import adafruit_thermal_printer
-
-uart = busio.UART(board.TX, board.RX, baudrate=19200)
-ThermalPrinter = adafruit_thermal_printer.get_printer_class(2.69)
-printer = ThermalPrinter(uart)
-
-btn = digitalio.DigitalInOut(board.D5)
-btn.switch_to_input(pull=digitalio.Pull.UP)
-
-while True:
-    if not btn.value:
-        printer.bold = True
-        printer.print("CHIT // TODAY'S ONE THING")
-        printer.bold = False
-        printer.print("Walk 15 min without your phone.\\n")
-        printer.feed(3)
-        time.sleep(1.5)
-    time.sleep(0.05)`,
+    silkscreenTop: "AQ–05 // DESK AIR MONITOR",
+    firmwareStack: "CircuitPython 9 (adafruit_bme680 + displayio + neopixel)",
+    firmwareSnippet: `# Use the Build Prompt in Makeable to generate & tune your exact CircuitPython/ESPHome code with Claude, Codex, or Cursor.`,
     printFilament: "PLA Matte",
-    printHoursEst: 4.8,
-    printGramsEst: 118,
+    printHoursEst: 3.1,
+    printGramsEst: 76,
     honestLimits: [
-      "Thermal printheads spike to 1.5–2.0A while printing — power Chit Printer from a 5V/2A USB-C wall adapter for crisp dark blacks (a small LiPo alone will print faint).",
-      "Leave a hinged top hatch so dropping in a fresh $1 58mm×30mm receipt roll takes 5 seconds without tools.",
-      "Thermal paper fades if left on a sunny car dashboard — perfect for daily chits, not 10-year archival records.",
+      "Warm-up time: the BME680 gas heater needs ~20 minutes after power-on to establish a clean indoor baseline.",
+      "Keep the sensor near the rear vent slots and away from the warm ESP32 regulator so CPU heat doesn't skew temperature +2°F.",
+      "Measures VOCs (stuffy room air & odors), not NDIR CO2 ppm directly — swap in an SCD41 STEMMA QT sensor if you want true ppm CO2.",
     ],
     stage1Tests: [
-      "Wire the 58mm thermal printer to 5V/2A + Feather TX and print 3 test slips bare on your desk to verify dark, crisp text.",
-      "Put the printer on your kitchen counter for two days — see if ripping off a paper slip actually sticks better than phone reminders.",
-      "Measure paper curl and tear bar angle before printing the angled desk enclosure.",
+      "Snap Feather ESP32-S3, BME680, and 1.3\" OLED together with STEMMA QT cables over USB-C and verify live readings in serial/screen.",
+      "Set the bare stack by your monitor for a workday — verify the air quality drops noticeably when you close the door for 2 hours.",
+      "Check OLED brightness and viewing angle from your chair before printing the angled desk wedge.",
     ],
-    kidSafe: false,
+    kidSafe: true,
     synthesizedBy: "preset",
   },
 

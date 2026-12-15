@@ -926,8 +926,11 @@ export function generateIdeationProposals(input: IdeationInput): IdeationResult 
       ? "exposed-pcb"
       : "paper-dispenser";
 
+  const isKidsMoment = input.frictionMomentId === "kids-bedtime-magic";
   const archetype3: FormArchetypeId =
-    archetype1 === "field-radio"
+    isKidsMoment
+      ? "screenless-totem"
+      : archetype1 === "field-radio"
       ? hasEpaper
         ? "walnut-monolith"
         : "rotary-dock"
@@ -937,32 +940,37 @@ export function generateIdeationProposals(input: IdeationInput): IdeationResult 
       ? "walnut-monolith"
       : hasRadar
       ? "walnut-monolith"
-      : "field-radio";
+      : "walnut-monolith";
 
-  // Proposal 1: Screenless Tactile Ritual
+  const subjectWord = cleanSubjectTitle.split(" ")[0];
+
+  // Proposal 1: Screenless Tactile Ritual (only rotary-dock carries nfc-tokens)
   const caps1 = Array.from(
     new Set([
-      ...activeCaps.filter((c) => c !== "epaper-ink"),
-      hasNfc ? "nfc-tokens" : "ambient-glow",
+      ...activeCaps.filter(
+        (c) => c !== "epaper-ink" && (archetype1 === "rotary-dock" || c !== "nfc-tokens")
+      ),
+      archetype1 === "rotary-dock" && hasNfc ? "nfc-tokens" : "ambient-glow",
       activeCaps.includes("haptic-clicks") ? "haptic-clicks" : "rotary-ring",
     ])
   ).slice(0, 4);
 
-  const title1 = hasNfc
-    ? `${cleanSubjectTitle.split(" ")[0]} Touchstone`
-    : hasRadar
-    ? `${cleanSubjectTitle.split(" ")[0]} Hearth`
-    : `${cleanSubjectTitle.split(" ")[0]} Ember`;
+  const title1 =
+    archetype1 === "rotary-dock" && hasNfc
+      ? `${subjectWord} Story Dock`
+      : hasRadar
+      ? `${subjectWord} Glow Stone`
+      : `${subjectWord} Night Lamp`;
 
   const ritual1 =
     input.ritualChoice ||
-    (hasNfc
+    (archetype1 === "rotary-dock" && hasNfc
       ? `Set a wooden token onto the recessed brass pad to begin your ${subject} ritual — twist the weighted ring by feel with zero screen glare.`
       : `Walk up or palm the frosted stone — warm diffused light and a soft haptic heartbeat guide your ${subject} moment with zero text or notifications.`);
 
   const design1 = buildDesignFromCapabilities({
     title: title1,
-    categoryLabel: hasNfc ? "NFC TACTILE DOCK" : "SCREENLESS AMBIENT TOTEM",
+    categoryLabel: archetype1 === "rotary-dock" && hasNfc ? "NFC TACTILE DOCK" : "SCREENLESS AMBIENT TOTEM",
     tagline: `Zero-screen ${archetype1 === "rotary-dock" ? "oiled-walnut token dock" : "frosted glow totem"} crafted for ${subject}.`,
     prompt: `${momentText} — built as a screenless tactile object (${title1}).`,
     moment: momentText,
@@ -977,31 +985,31 @@ export function generateIdeationProposals(input: IdeationInput): IdeationResult 
     seedOffset: 1,
   });
 
-  // Proposal 2: Physical Artifact / Expressive Output
+  // Proposal 2: Physical Artifact / Expressive Output (never inherit floating NFC pad!)
   const wantsPrinterFor2 = archetype2 === "paper-dispenser";
   const caps2 = Array.from(
     new Set([
-      ...activeCaps,
+      ...activeCaps.filter((c) => c !== "nfc-tokens"),
       wantsPrinterFor2 ? "thermal-printer" : "i2s-voice",
     ])
   ).slice(0, 4);
 
   const title2 = wantsPrinterFor2
-    ? `${cleanSubjectTitle.split(" ")[0]} Chit`
-    : `${cleanSubjectTitle.split(" ")[0]} Loom`;
+    ? `${subjectWord} Note Printer`
+    : `${subjectWord} Sound Pad`;
 
   const ritual2 =
     input.ritualChoice ||
     (wantsPrinterFor2
-      ? `Press ONE bold vermilion key and tear off a warm 58mm paper ticket for ${subject} — an ink-free physical artifact you can pin up or pocket.`
-      : `Flip the power switch for 100ms instant boot, tap four exposed Kailh Choc keys, and hear rich I2S speaker tone tailored to ${subject}.`);
+      ? `Press ONE bold vermilion key and tear off a crisp 58mm paper note for ${subject} — no ink cartridges or phone app.`
+      : `Flip the power switch for instant boot, tap four exposed mechanical keys, and play tactile chords or sounds for ${subject}.`);
 
   const design2 = buildDesignFromCapabilities({
     title: title2,
     categoryLabel: wantsPrinterFor2 ? "THERMAL TICKET PRINTER" : "EXPOSED-PCB INSTRUMENT",
     tagline: wantsPrinterFor2
-      ? `Matte ceramic one-button receipt wedge printing tangible paper slips for ${subject}.`
-      : `Smoked polycarbonate exposed-PCB pocket instrument with mechanical Choc switches for ${subject}.`,
+      ? `Matte ceramic one-button desk printer for tangible paper notes (${subject}).`
+      : `Frosted polycarbonate 4-key mechanical pad with built-in speaker for ${subject}.`,
     prompt: `${momentText} — built as a bold physical output object (${title2}).`,
     moment: momentText,
     ritual: ritual2,
@@ -1010,33 +1018,40 @@ export function generateIdeationProposals(input: IdeationInput): IdeationResult 
     antiFeatures: input.antiFeatures,
     budgetCeilingUsd: input.budgetCeilingUsd,
     drawerItems: input.drawerItems,
-    headline: wantsPrinterFor2 ? "PRINT TICKET" : title2.toUpperCase(),
+    headline: wantsPrinterFor2 ? "PRINT NOTE" : title2.toUpperCase(),
     subline: wantsPrinterFor2 ? "58MM THERMAL ROLL" : "INSTANT TACTILE PLAY",
     seedOffset: 2,
   });
 
-  // Proposal 3: Ambient / Connected Field or Monolith Object
+  // Proposal 3: Ambient / Connected Field or Monolith Object (never inherit floating NFC pad!)
   const isRadio3 = archetype3 === "field-radio";
+  const isTotem3 = archetype3 === "screenless-totem";
   const caps3 = Array.from(
     new Set([
-      ...activeCaps,
+      ...activeCaps.filter((c) => c !== "nfc-tokens"),
       isRadio3
         ? hasLora
           ? "lora-offgrid"
           : "imu-compass"
+        : isTotem3
+        ? "ambient-glow"
         : "epaper-ink",
     ])
   ).slice(0, 4);
 
   const title3 = isRadio3
-    ? `${cleanSubjectTitle.split(" ")[0]} Beacon`
-    : `${cleanSubjectTitle.split(" ")[0]} Plinth`;
+    ? `${subjectWord} Trail Pager`
+    : isTotem3
+    ? `${subjectWord} Night Glow`
+    : `${subjectWord} E-Ink Desk`;
 
   const ritual3 =
     input.ritualChoice ||
     (isRadio3
       ? `Clip this anodized aluminum field unit to a pack and exchange off-grid pings or readings for ${subject} miles away from cell towers.`
-      : `Rest this oiled-walnut e-paper monolith on your desk or shelf — glances like printed paper for months per charge while keeping phones away.`);
+      : isTotem3
+      ? `Set this soft frosted glow block on a nightstand — gentle warm light shifts through bedtime and morning without waking anyone with a screen.`
+      : `Rest this oiled-walnut e-paper dashboard on your desk or shelf — glances like printed paper for months per charge while keeping phones away.`);
 
   const design3 = buildDesignFromCapabilities({
     title: title3,

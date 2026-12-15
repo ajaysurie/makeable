@@ -102,7 +102,9 @@ export function AiQuotaPill({
   }
 
   const heightClass =
-    variant === "studio" ? "h-9 rounded-xl px-2.5" : "h-[34px] md:h-[36px] rounded-full px-2.5 sm:px-3";
+    variant === "studio"
+      ? "h-9 rounded-xl px-2 min-[440px]:px-2.5"
+      : "h-[34px] md:h-[36px] rounded-full px-2.5 sm:px-3";
 
   return (
     <button
@@ -122,7 +124,13 @@ export function AiQuotaPill({
         style={{ color: ownKey.active ? "#347252" : "#FA511B" }}
       />
       <span className="hidden lg:inline">{desktopLabel}</span>
-      <span className="mono-num text-[11px] lg:hidden">{mobileLabel}</span>
+      <span
+        className={`mono-num text-[11px] lg:hidden ${
+          variant === "studio" ? "hidden min-[440px]:inline" : ""
+        }`}
+      >
+        {mobileLabel}
+      </span>
     </button>
   );
 }

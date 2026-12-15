@@ -49,7 +49,7 @@ const VALID_WORLDS = new Set<ObjectWorld>([
   "sound",
 ]);
 
-const MAX_DESIGN_JSON_BYTES = 24_576;
+const MAX_DESIGN_JSON_BYTES = 12_288;
 
 let schemaReadyPromise: Promise<void> | null = null;
 
@@ -184,20 +184,186 @@ export function validateAndNormalizeCommunityDesign(
       : literalTitle ?? `${name} physical hardware build`;
   const world = inferWorld(candidate as DeviceDesign);
 
+  const rawDisplay =
+    candidate.display && typeof candidate.display === "object"
+      ? candidate.display
+      : undefined;
+  const rawControls =
+    candidate.controls && typeof candidate.controls === "object"
+      ? candidate.controls
+      : undefined;
+  const rawModules =
+    candidate.modules && typeof candidate.modules === "object"
+      ? candidate.modules
+      : undefined;
+
+  const validComponentOrNull = (id: unknown): string | null =>
+    typeof id === "string" && COMPONENT_BY_ID[id] ? id : null;
+
+  const sensorIds = Array.isArray(rawModules?.sensorIds)
+    ? Array.from(
+        new Set(
+          rawModules.sensorIds.filter(
+            (id): id is string => typeof id === "string" && Boolean(COMPONENT_BY_ID[id])
+          )
+        )
+      ).slice(0, 4)
+    : [];
+
+  const rawKeyCount = rawControls?.keyCount;
+  const keyCount: 0 | 1 | 3 | 4 =
+    rawKeyCount === 0 || rawKeyCount === 1 || rawKeyCount === 3 || rawKeyCount === 4
+      ? rawKeyCount
+      : 0;
+  const keyLabels = Array.isArray(rawControls?.keyLabels)
+    ? rawControls.keyLabels
+        .filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+        .map((l) => l.trim().toUpperCase().slice(0, 8))
+        .slice(0, keyCount)
+    : [];
+
+  const safeRadius =
+    typeof dims.radius === "number" && Number.isFinite(dims.radius)
+      ? Math.min(100, Math.max(0, Math.round(dims.radius)))
+      : 8;
+
   const normalized: DeviceDesign = {
-    ...(candidate as DeviceDesign),
     id: shortId,
+    code:
+      typeof candidate.code === "string" && candidate.code.trim()
+        ? candidate.code.trim().slice(0, 10)
+        : "CM–01",
     name,
+    categoryLabel:
+      typeof candidate.categoryLabel === "string" && candidate.categoryLabel.trim()
+        ? candidate.categoryLabel.trim().toUpperCase().slice(0, 32)
+        : "COMMUNITY BUILD",
     literalTitle,
     tagline,
+    galleryHook:
+      typeof candidate.galleryHook === "string" && candidate.galleryHook.trim()
+        ? candidate.galleryHook.trim().slice(0, 140)
+        : tagline.slice(0, 140),
+    physicalTag:
+      typeof candidate.physicalTag === "string" && candidate.physicalTag.trim()
+        ? candidate.physicalTag.trim().toUpperCase().slice(0, 36)
+        : undefined,
+    backdropHex:
+      typeof candidate.backdropHex === "string" && /^#[0-9a-fA-F]{6}$/.test(candidate.backdropHex)
+        ? candidate.backdropHex
+        : undefined,
+    prompt:
+      typeof candidate.prompt === "string" && candidate.prompt.trim()
+        ? candidate.prompt.trim().slice(0, 400)
+        : tagline,
+    form: candidate.form,
+    finish: candidate.finish,
     world,
     dimensions: {
       width: Math.min(200, Math.max(40, Math.round(dims.width))),
       depth: Math.min(200, Math.max(24, Math.round(dims.depth))),
       height: Math.min(200, Math.max(12, Math.round(dims.height))),
-      radius: Math.min(100, Math.max(0, Math.round(dims.radius ?? 8))),
+      radius: safeRadius,
       wall: Math.min(5, Math.max(1.4, Math.round(dims.wall * 10) / 10)),
     },
+    sparkVibe:
+      candidate.sparkVibe === 1 ||
+      candidate.sparkVibe === 2 ||
+      candidate.sparkVibe === 3 ||
+      candidate.sparkVibe === 4 ||
+      candidate.sparkVibe === 5
+        ? candidate.sparkVibe
+        : 2,
+    buildMode: candidate.buildMode === "custom-pcb" ? "custom-pcb" : "breakouts",
+    display: {
+      enabled: Boolean(rawDisplay?.enabled),
+      tech:
+        rawDisplay?.tech === "eink" || rawDisplay?.tech === "ips" || rawDisplay?.tech === "oled"
+          ? rawDisplay.tech
+          : "oled",
+      theme: typeof rawDisplay?.theme === "string" ? rawDisplay.theme : "custom",
+      resolution:
+        Array.isArray(rawDisplay?.resolution) &&
+        typeof rawDisplay.resolution[0] === "number" &&
+        typeof rawDisplay.resolution[1] === "number"
+          ? [
+              Math.min(480, Math.max(64, Math.round(rawDisplay.resolution[0]))),
+              Math.min(320, Math.max(32, Math.round(rawDisplay.resolution[1]))),
+            ]
+          : [128, 64],
+      headline:
+        typeof rawDisplay?.headline === "string" && rawDisplay.headline.trim()
+          ? rawDisplay.headline.trim().slice(0, 24)
+          : name.toUpperCase().slice(0, 24),
+      subline:
+        typeof rawDisplay?.subline === "string" && rawDisplay.subline.trim()
+          ? rawDisplay.subline.trim().slice(0, 28)
+          : "COMMUNITY BUILD",
+      accentHex:
+        typeof rawDisplay?.accentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(rawDisplay.accentHex)
+          ? rawDisplay.accentHex
+          : "#FA511B",
+    },
+    controls: {
+      hasEncoder: Boolean(rawControls?.hasEncoder),
+      encoderKnurled: rawControls?.encoderKnurled !== false,
+      keyCount,
+      keyLabels,
+      accentKeyIndex: Math.min(
+        Math.max(0, keyCount - 1),
+        Math.max(0, Math.round(Number(rawControls?.accentKeyIndex) || 0))
+      ),
+    },
+    modules: {
+      computeId,
+      displayId: validComponentOrNull(rawModules?.displayId),
+      encoderId: validComponentOrNull(rawModules?.encoderId),
+      keysId: validComponentOrNull(rawModules?.keysId),
+      sensorIds,
+      audioId: validComponentOrNull(rawModules?.audioId),
+      batteryId: validComponentOrNull(rawModules?.batteryId),
+      useMagnets: Boolean(rawModules?.useMagnets),
+    },
+    features:
+      candidate.features && typeof candidate.features === "object"
+        ? candidate.features
+        : undefined,
+    productBrief:
+      candidate.productBrief && typeof candidate.productBrief === "object"
+        ? candidate.productBrief
+        : undefined,
+    silkscreenTop: `${typeof candidate.code === "string" ? candidate.code.slice(0, 10) : "CM–01"} // ${name.toUpperCase()}`,
+    firmwareStack:
+      typeof candidate.firmwareStack === "string" && candidate.firmwareStack.trim()
+        ? candidate.firmwareStack.trim().slice(0, 80)
+        : "CircuitPython 9",
+    firmwareSnippet: "",
+    printFilament:
+      candidate.printFilament === "PETG" || candidate.printFilament === "PETG + TPU Bumper"
+        ? candidate.printFilament
+        : "PLA Matte",
+    printHoursEst:
+      typeof candidate.printHoursEst === "number" && Number.isFinite(candidate.printHoursEst)
+        ? Math.min(16, Math.max(0.5, Math.round(candidate.printHoursEst * 10) / 10))
+        : 3.0,
+    printGramsEst:
+      typeof candidate.printGramsEst === "number" && Number.isFinite(candidate.printGramsEst)
+        ? Math.min(400, Math.max(15, Math.round(candidate.printGramsEst)))
+        : 70,
+    honestLimits: Array.isArray(candidate.honestLimits)
+      ? candidate.honestLimits
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .map((s) => s.trim().slice(0, 200))
+          .slice(0, 4)
+      : [],
+    stage1Tests: Array.isArray(candidate.stage1Tests)
+      ? candidate.stage1Tests
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .map((s) => s.trim().slice(0, 200))
+          .slice(0, 4)
+      : undefined,
+    kidSafe: Boolean(candidate.kidSafe),
+    synthesizedBy: candidate.synthesizedBy ?? "local",
   };
 
   const byteSize = Buffer.byteLength(JSON.stringify(normalized), "utf8");
@@ -219,7 +385,17 @@ function rowToRecord(row: Record<string, unknown>): CommunityObjectRecord | null
     typeof row.design_json === "string"
       ? (JSON.parse(row.design_json) as DeviceDesign)
       : (row.design_json as DeviceDesign | null);
-  if (!id || !rawDesign || typeof rawDesign !== "object") return null;
+  if (
+    !id ||
+    !rawDesign ||
+    typeof rawDesign !== "object" ||
+    !rawDesign.display ||
+    !rawDesign.controls ||
+    !rawDesign.modules ||
+    !rawDesign.dimensions
+  ) {
+    return null;
+  }
 
   const form = VALID_FORMS.has(row.form as FormFactorId)
     ? (row.form as FormFactorId)

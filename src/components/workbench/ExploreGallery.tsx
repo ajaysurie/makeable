@@ -94,7 +94,9 @@ export interface ExploreGalleryProps {
   onQuickPrompt?: (prompt: string) => void;
   savedIds: string[];
   onToggleSaved: (id: string) => void;
-  onAddToGallery?: (design: DeviceDesign) => Promise<{ sharePath?: string } | void> | void;
+  onAddToGallery?: (
+    design: DeviceDesign,
+  ) => Promise<{ status: "published" | "local"; sharePath?: string } | void> | void;
   onRemoveCustomObject?: (id: string) => void;
   byok: ByokSettings;
   serverStatus: AiServerStatus | null;
@@ -152,7 +154,7 @@ const FALLBACK_WORLD: Record<string, ObjectWorld> = {
   wand: "field",
   sip: "surface",
   tray: "surface",
-  chit: "paper",
+  chit: "surface",
   touchstone: "sound",
   beacon: "field",
   hearth: "light",
@@ -169,7 +171,7 @@ const FALLBACK_LITERAL: Record<string, string> = {
   wand: "Color-Stealing Musical Stick",
   sip: "Mug-Temp Light Dish",
   tray: "Mug-Temp Light Dish",
-  chit: "Mini Desk Receipt Printer",
+  chit: "Live Office Air & VOC Display",
   touchstone: "Screen-Free NFC Audio Player",
   beacon: "2-Mile Off-Grid LoRa Radio",
   hearth: "Radar Ambient Wall Glow",
@@ -186,7 +188,7 @@ const FALLBACK_HOOK: Record<string, string> = {
   wand: "Point at any surface to sample its color and play it back as a synth note",
   sip: "Set your mug down and the light ring glows when it hits sipping temperature",
   tray: "Set your mug down and the light ring glows when it hits sipping temperature",
-  chit: "Press the orange key to print a pocket paper checklist or daily prompt",
+  chit: "Tracks stuffy office air, temp, and humidity — glows amber when you need fresh air",
   touchstone: "Tap a wooden NFC token on top to play stories or music with zero screen",
   beacon: "Send off-grid messages and compass pings up to 2 miles with no cell service",
   hearth: "Soft wall lamp that wakes gently when mmWave radar senses you enter",
@@ -203,7 +205,7 @@ const FALLBACK_TAG: Record<string, string> = {
   wand: "COLOR SENSOR · SYNTH",
   sip: "TEMP SENSOR · LED RING",
   tray: "TEMP SENSOR · LED RING",
-  chit: "58MM THERMAL PRINTER",
+  chit: "BME680 VOC · 1.3\" OLED",
   touchstone: "NFC READER · SPEAKER",
   beacon: "915MHZ LORA · NO CELL",
   hearth: "24GHZ RADAR · WALL LED",
@@ -220,7 +222,7 @@ const FALLBACK_BACKDROP: Record<string, string> = {
   wand: "#DBE1DE",
   sip: "#E6DCD0",
   tray: "#E6DCD0",
-  chit: "#E9DED3",
+  chit: "#DFECE5",
   touchstone: "#E0D5C4",
   beacon: "#D8DFDF",
   hearth: "#D5D0C8",
@@ -1122,7 +1124,7 @@ export function ExploreGallery({
   const [aiRemixIdeas, setAiRemixIdeas] = useState<IdeationProposal[]>([]);
   const [isGeneratingRemixes, setIsGeneratingRemixes] = useState(false);
   const [aiRemixModeLabel, setAiRemixModeLabel] = useState<string | null>(null);
-  const [savedRemixKey, setSavedRemixKey] = useState<string | null>(null);
+  const [savedRemixStatus, setSavedRemixStatus] = useState<"published" | "local" | null>(null);
 
   const expandedSourcePreset = useMemo(
     () => presets.find((p) => p.id === expandedPresetId) ?? null,
@@ -1158,7 +1160,7 @@ export function ExploreGallery({
     setHintDismissed(false);
     setAiRemixIdeas([]);
     setAiRemixModeLabel(null);
-    setSavedRemixKey(null);
+    setSavedRemixStatus(null);
   }, []);
 
   const handleToggleTwistCard = useCallback(
@@ -1178,7 +1180,7 @@ export function ExploreGallery({
       setHintDismissed(false);
       setAiRemixIdeas([]);
       setAiRemixModeLabel(null);
-      setSavedRemixKey(null);
+      setSavedRemixStatus(null);
 
       // Gently bring the expanded inline panel into view on desktop/tablet
       requestAnimationFrame(() => {
@@ -1335,20 +1337,19 @@ export function ExploreGallery({
     ? `${twistDraft.id}:${twistDraft.name}:${twistDraft.form}:${twistDraft.finish}:${(twistDraft.appliedTwists ?? []).join(",")}`
     : null;
 
-  const isDraftSavedToGallery = Boolean(
-    currentDraftFingerprint && savedRemixKey === currentDraftFingerprint,
-  );
+  const isDraftSavedToGallery = Boolean(savedRemixStatus);
 
   const handleSaveDraftToGallery = useCallback(async () => {
     if (!twistDraft || !onAddToGallery || !currentDraftFingerprint || isPublishingDraft) return;
     setIsPublishingDraft(true);
     try {
       const res = await onAddToGallery(twistDraft);
-      setSavedRemixKey(currentDraftFingerprint);
+      const status = res?.status === "published" ? "published" : "local";
+      setSavedRemixStatus(status);
       setLastTwistNote(
-        res?.sharePath
+        status === "published" && res?.sharePath
           ? `Published "${twistDraft.name}" live — share link copied (${res.sharePath})`
-          : `Added "${twistDraft.name}" to your Gallery`,
+          : `Saved "${twistDraft.name}" locally in this browser (cloud publish unavailable)`,
       );
     } finally {
       setIsPublishingDraft(false);
@@ -1917,17 +1918,17 @@ export function ExploreGallery({
                           {hook}
                         </p>
 
-                        {/* Row 4: Monospaced hardware metadata + Stage 1 Desk Proof badge */}
+                        {/* Row 4: Monospaced hardware metadata + clickable Stage 1 Desk Proof badge */}
                         <div className="mt-1.5 flex items-center justify-between gap-2">
-                          <div className="mono-num min-w-0 truncate text-[9px] font-medium uppercase tracking-[0.08em] text-[#767770] md:text-[10px]">
+                          <div className="mono-num hidden min-w-0 truncate text-[9px] font-medium uppercase tracking-[0.08em] text-[#767770] sm:block md:text-[10px]">
                             {physicalTag}
                           </div>
                           {bom && (
                             <button
                               type="button"
                               onClick={() => onOpenInStudio(preset, { openShop: true })}
-                              title={`Open Stage 1 Desk Proof parts (~$${bom.stage1Usd}, bare on your desk over USB-C, zero 3D printing)`}
-                              className="mono-num hidden shrink-0 whitespace-nowrap rounded-full bg-[#347252]/10 px-2 py-0.5 text-[9.5px] font-medium text-[#2A5E43] transition hover:bg-[#347252]/20 cursor-pointer sm:inline"
+                              title={`Open Stage 1 Desk Proof parts (~$${bom.stage1Usd} est., bare on your desk over USB-C, zero 3D printing)`}
+                              className="mono-num shrink-0 whitespace-nowrap rounded-full bg-[#347252]/10 px-2 py-0.5 text-[9.5px] font-medium text-[#2A5E43] transition hover:bg-[#347252]/20 cursor-pointer"
                             >
                               Desk proof ~${bom.stage1Usd} →
                             </button>

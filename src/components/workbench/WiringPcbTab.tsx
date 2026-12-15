@@ -19,7 +19,7 @@ import type {
   WiringConnection,
 } from "@/types/hardware";
 import { COMPONENT_BY_ID } from "@/data/components";
-import { generateFirmwareForDesign } from "@/lib/hardware/bomEngine";
+import { generateBuildBriefPrompt } from "@/lib/hardware/buildPrompt";
 
 export interface WiringPcbTabProps {
   design: DeviceDesign;
@@ -62,13 +62,15 @@ export function WiringPcbTab({
   const mcu = COMPONENT_BY_ID[design.modules.computeId];
   const mcuLabel = mcu?.shortName ?? "ESP32-S3 MCU";
 
-  const firmwareCode = useMemo(
-    () => generateFirmwareForDesign(design),
-    [design],
+  const buildPrompt = useMemo(
+    () =>
+      generateBuildBriefPrompt(
+        design,
+        analysis,
+        isCustomPcb ? "custom-pcb" : "desk-proof",
+      ),
+    [analysis, design, isCustomPcb],
   );
-
-  const isArduinoCode =
-    firmwareCode.includes("#include") || firmwareCode.includes("void setup()");
 
   // Group wiring connections by target peripheral for clean left/right orthogonal SVG layout
   const schematicNodes = useMemo<SchematicNode[]>(() => {
@@ -129,7 +131,7 @@ export function WiringPcbTab({
 
   const handleCopyFirmware = async () => {
     try {
-      await navigator.clipboard.writeText(firmwareCode);
+      await navigator.clipboard.writeText(buildPrompt);
       setCopiedFirmware(true);
       window.setTimeout(() => setCopiedFirmware(false), 1800);
     } catch {
@@ -138,11 +140,8 @@ export function WiringPcbTab({
   };
 
   const handleDownloadFirmware = () => {
-    const ext = isArduinoCode ? "ino" : "py";
-    const filename = `${design.code.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${
-      ext === "ino" ? "firmware.ino" : "code.py"
-    }`;
-    const blob = new Blob([firmwareCode], { type: "text/plain;charset=utf-8" });
+    const filename = `${design.code.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-build-prompt.md`;
+    const blob = new Blob([buildPrompt], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -641,7 +640,7 @@ export function WiringPcbTab({
         )}
       </section>
 
-      {/* Starter Firmware Preview */}
+      {/* Build Prompt Handoff for Claude / Codex / Cursor */}
       <section
         className="rounded-[12px] overflow-hidden"
         style={{
@@ -655,12 +654,12 @@ export function WiringPcbTab({
             onClick={() => setFirmwareOpen((o) => !o)}
             className="flex items-center gap-1.5 text-left cursor-pointer"
           >
-            <Code2 className="h-3.5 w-3.5 text-[#62635d]" />
+            <Code2 className="h-3.5 w-3.5 text-[#FA511B]" />
             <span className="engraved-label !text-[#232421]">
-              Starter Firmware
+              Build Prompt
             </span>
             <span className="mono-num text-[9.5px] text-[#767770]">
-              ({isArduinoCode ? "Arduino / C++" : "CircuitPython"})
+              (Claude / Codex / Cursor)
             </span>
             {firmwareOpen ? (
               <ChevronUp className="h-3 w-3 text-[#767770]" />
@@ -673,17 +672,17 @@ export function WiringPcbTab({
             <button
               type="button"
               onClick={handleCopyFirmware}
-              className="tactile-key inline-flex h-[24px] items-center gap-1 rounded-[6px] px-2 text-[10px] font-medium text-[#232421] cursor-pointer"
+              className="tactile-key-signal inline-flex h-[24px] items-center gap-1 rounded-[6px] px-2 text-[10px] font-medium cursor-pointer"
             >
               {copiedFirmware ? (
                 <>
-                  <Check className="h-2.5 w-2.5 text-[#347252]" />
-                  <span className="text-[#347252]">Copied</span>
+                  <Check className="h-2.5 w-2.5" />
+                  <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-2.5 w-2.5 text-[#62635d]" />
-                  <span>Copy</span>
+                  <Copy className="h-2.5 w-2.5" />
+                  <span>Copy Prompt</span>
                 </>
               )}
             </button>
@@ -693,7 +692,7 @@ export function WiringPcbTab({
               className="tactile-key inline-flex h-[24px] items-center gap-1 rounded-[6px] px-2 text-[10px] font-medium text-[#232421] cursor-pointer"
             >
               <Download className="h-2.5 w-2.5 text-[#62635d]" />
-              <span>.{isArduinoCode ? "ino" : "py"}</span>
+              <span>.md</span>
             </button>
           </div>
         </div>
@@ -701,12 +700,12 @@ export function WiringPcbTab({
         {firmwareOpen && (
           <div className="border-t border-[rgba(35,36,33,0.08)] bg-[#151916] p-3">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="mono-num text-[9.5px] text-[#d9f2dc]/70 truncate">
-                {design.firmwareStack}
+              <span className="mono-num text-[9.5px] text-[#d9f2dc]/75 truncate">
+                Paste into your coding agent once parts arrive on your desk
               </span>
             </div>
-            <pre className="studio-scroll max-h-[210px] overflow-auto mono-num text-[10.5px] leading-[1.5] text-[#d9f2dc] whitespace-pre">
-              {firmwareCode}
+            <pre className="studio-scroll max-h-[220px] overflow-auto mono-num text-[10.5px] leading-[1.5] text-[#d9f2dc] whitespace-pre-wrap">
+              {buildPrompt}
             </pre>
           </div>
         )}

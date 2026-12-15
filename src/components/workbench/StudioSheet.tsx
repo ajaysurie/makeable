@@ -98,7 +98,7 @@ export function StudioSheet({
       {isOpen && (
         <aside
           aria-label="Studio Engineering Sheet"
-          className="instrument-sheet fixed right-4 top-[82px] bottom-[72px] z-30 flex w-[calc(100vw-32px)] max-w-[396px] flex-col overflow-hidden"
+          className="instrument-sheet fixed right-4 top-[82px] bottom-4 z-30 flex w-[calc(100vw-32px)] max-w-[396px] flex-col overflow-hidden"
         >
           {/* Sheet Header */}
           <div className="border-b border-[var(--hairline)] bg-[#f6f5f0] px-4 py-3">
@@ -143,12 +143,12 @@ export function StudioSheet({
             </div>
 
             {design.productBrief?.ritual && (
-              <div className="mt-2 rounded-lg bg-[#E7E5DF]/70 px-2.5 py-1.5 text-[10.5px] leading-snug text-[#4C4D48]">
-                <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-[#232421]">
-                  Ritual:{" "}
-                </span>
-                {design.productBrief.ritual}
-              </div>
+              <details className="group mt-2 rounded-lg bg-[#E7E5DF]/65 px-2.5 py-1.5 text-[10.5px] leading-snug text-[#4C4D48]">
+                <summary className="cursor-pointer list-none font-mono text-[9px] font-semibold uppercase tracking-wider text-[#232421]">
+                  How it works · <span className="font-sans font-normal normal-case tracking-normal text-[#62635D] group-open:hidden">expand ritual</span>
+                </summary>
+                <p className="mt-1">{design.productBrief.ritual}</p>
+              </details>
             )}
           </div>
 
@@ -251,52 +251,54 @@ export function StudioSheet({
         </aside>
       )}
 
-      {/* Compact Floating Bottom-Right Rail */}
-      <nav
-        aria-label="Studio output rail"
-        className="instrument fixed right-4 bottom-4 z-30 flex items-center gap-1 p-1.5 select-none"
-      >
-        {SHEET_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = isOpen && activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleRailClick(tab.id)}
-              aria-pressed={active}
-              className="flex h-[34px] items-center gap-1.5 rounded-[10px] px-2.5 text-[11.5px] font-medium transition-all cursor-pointer"
-              style={{
-                backgroundColor: active ? "#232421" : "transparent",
-                color: active ? "#fcfbf8" : "#232421",
-                boxShadow: active
-                  ? "0 2px 6px rgba(35,36,33,0.18)"
-                  : "none",
-              }}
-            >
-              <Icon
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  active ? "text-[#FA511B]" : "text-[#62635d]"
-                }`}
-              />
-              <span className="hidden sm:inline">{tab.label}</span>
-              {tab.id === "parts" && (
-                <span
-                  className="mono-num rounded-full px-1.5 py-[1px] text-[10px]"
-                  style={{
-                    backgroundColor: active
-                      ? "rgba(255,255,255,0.14)"
-                      : "rgba(35,36,33,0.08)",
-                    color: active ? "#fcfbf8" : "#232421",
-                  }}
-                >
-                  ${Math.round(analysis.activeTotalUsd)}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Compact Floating Bottom-Right Rail (hidden while sheet is open to avoid duplicate tabs/price) */}
+      {!isOpen && (
+        <nav
+          aria-label="Studio output rail"
+          className="instrument fixed right-4 bottom-4 z-30 flex items-center gap-1 p-1.5 select-none"
+        >
+          {SHEET_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = isOpen && activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleRailClick(tab.id)}
+                aria-pressed={active}
+                className="flex h-[34px] items-center gap-1.5 rounded-[10px] px-2.5 text-[11.5px] font-medium transition-all cursor-pointer"
+                style={{
+                  backgroundColor: active ? "#232421" : "transparent",
+                  color: active ? "#fcfbf8" : "#232421",
+                  boxShadow: active
+                    ? "0 2px 6px rgba(35,36,33,0.18)"
+                    : "none",
+                }}
+              >
+                <Icon
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    active ? "text-[#FA511B]" : "text-[#62635d]"
+                  }`}
+                />
+                <span className="hidden sm:inline">{tab.label}</span>
+                {tab.id === "parts" && (
+                  <span
+                    className="mono-num rounded-full px-1.5 py-[1px] text-[10px]"
+                    style={{
+                      backgroundColor: active
+                        ? "rgba(255,255,255,0.14)"
+                        : "rgba(35,36,33,0.08)",
+                      color: active ? "#fcfbf8" : "#232421",
+                    }}
+                  >
+                    ${Math.round(analysis.activeTotalUsd)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </>
   );
 }

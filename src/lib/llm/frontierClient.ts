@@ -49,8 +49,8 @@ export const FRONTIER_MODEL_DEFAULTS = {
 };
 
 export const IMAGE_MODEL_DEFAULTS = {
-  gateway: ["google/gemini-3.1-flash-image", "openai/gpt-image-1"] as const,
-  openrouter: ["google/gemini-3.1-flash-image", "openai/gpt-image-1"] as const,
+  gateway: ["google/gemini-3.1-flash-image", "openai/gpt-image-2"] as const,
+  openrouter: ["google/gemini-3.1-flash-image", "openai/gpt-image-2"] as const,
   gemini: ["gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-2.0-flash"] as const,
   openai: ["gpt-image-1", "dall-e-3"] as const,
 };
@@ -167,6 +167,7 @@ export function resolveProviderAndKey(
   }
 
   if (requestedProvider === "ollama") {
+    if (!allowLocalCli) return null;
     return {
       provider: "ollama",
       apiKey: cleanKey || "ollama",

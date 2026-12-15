@@ -432,11 +432,10 @@ export function MakeableWorkbench({
 
   const handleToggleSaved = useCallback(
     (id: string) => {
-      let delta: 1 | -1 = 1;
+      const alreadySaved = savedIds.includes(id);
+      const delta: 1 | -1 = alreadySaved ? -1 : 1;
       setSavedIds((prev) => {
-        const alreadySaved = prev.includes(id);
-        delta = alreadySaved ? -1 : 1;
-        const next = alreadySaved
+        const next = prev.includes(id)
           ? prev.filter((item) => item !== id)
           : [...prev, id];
         try {
@@ -475,11 +474,13 @@ export function MakeableWorkbench({
           });
       }
     },
-    [communityMetaById],
+    [communityMetaById, savedIds],
   );
 
   const handleAddToGallery = useCallback(
-    async (candidate: DeviceDesign): Promise<{ sharePath?: string } | void> => {
+    async (
+      candidate: DeviceDesign,
+    ): Promise<{ status: "published" | "local"; sharePath?: string }> => {
       // First try publishing globally to Neon Postgres community gallery
       try {
         const res = await fetch("/api/objects", {
@@ -503,7 +504,7 @@ export function MakeableWorkbench({
               const fullUrl = `${window.location.origin}${data.sharePath}`;
               void navigator.clipboard?.writeText(fullUrl);
             }
-            return { sharePath: data.sharePath };
+            return { status: "published", sharePath: data.sharePath };
           }
         }
       } catch {
@@ -536,9 +537,27 @@ export function MakeableWorkbench({
         }
         return next;
       });
+      return { status: "local" };
     },
     [starterIdSet],
   );
+
+  const isDesignModified = useMemo(() => {
+    const source =
+      STARTER_PRESETS.find((p) => p.id === design.id) ??
+      communityRecords.find((r) => r.id === design.id)?.design;
+    if (!source) return true;
+    return (
+      source.name !== design.name ||
+      source.form !== design.form ||
+      source.finish !== design.finish ||
+      source.dimensions.width !== design.dimensions.width ||
+      source.dimensions.depth !== design.dimensions.depth ||
+      source.dimensions.height !== design.dimensions.height ||
+      source.modules.computeId !== design.modules.computeId ||
+      source.modules.displayId !== design.modules.displayId
+    );
+  }, [communityRecords, design]);
 
   const handleRemoveCustomObject = useCallback((id: string) => {
     setCustomObjects((prev) => {
@@ -1203,14 +1222,14 @@ export function MakeableWorkbench({
 
       {/* Top-Left Brand Mark + Full-Stage Mode Switch */}
       <header
-        className={`fixed left-6 top-6 z-20 flex items-center gap-3 transition-opacity duration-200 max-md:left-4 max-md:top-4 ${
+        className={`fixed left-6 top-6 z-20 flex items-center gap-2 sm:gap-3 transition-opacity duration-200 max-md:left-3 max-md:top-4 ${
           cleanView ? "pointer-events-none opacity-0" : "opacity-100"
         }`}
       >
         <button
           type="button"
           onClick={handleReturnToGallery}
-          className="group flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1.5 transition hover:bg-[#F6F5F0]/80"
+          className="group flex items-center gap-2 rounded-full py-1 pr-1 pl-1 sm:pr-2.5 sm:pl-1.5 transition hover:bg-[#F6F5F0]/80"
           title="Back to Explore Objects Gallery"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[#232421]/15 bg-[#F6F5F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_rgba(35,36,33,0.08)]">
@@ -1250,7 +1269,7 @@ export function MakeableWorkbench({
             role="tab"
             aria-selected={false}
             onClick={handleReturnToGallery}
-            className="cursor-pointer rounded-full px-3 py-1.5 text-[11.5px] font-medium text-[#62635D] transition hover:text-[#232421]"
+            className="cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11.5px] font-medium text-[#62635D] transition hover:text-[#232421] sm:px-3"
           >
             Gallery
           </button>
@@ -1258,9 +1277,10 @@ export function MakeableWorkbench({
             type="button"
             role="tab"
             aria-selected={true}
-            className="rounded-full bg-[#232421] px-3 py-1.5 text-[11.5px] font-medium text-[#FCFBF8] shadow-xs"
+            className="whitespace-nowrap rounded-full bg-[#232421] px-2.5 py-1.5 text-[11.5px] font-medium text-[#FCFBF8] shadow-xs sm:px-3"
           >
-            3D Studio
+            <span className="sm:hidden">Studio</span>
+            <span className="hidden sm:inline">3D Studio</span>
           </button>
         </div>
       </header>
@@ -1439,13 +1459,18 @@ export function MakeableWorkbench({
                   Why this works
                   <ChevronDown className={`size-3 transition-transform ${briefOpen ? "rotate-180" : ""}`} />
                 </button>
-                {communityMetaById.has(design.id) || starterIdSet.has(design.id) ? (
+                {(communityMetaById.has(design.id) || starterIdSet.has(design.id)) &&
+                !isDesignModified ? (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const url = `${window.location.origin}/o/${design.id}`;
-                      void navigator.clipboard?.writeText(url);
-                      showInteraction("SHARE LINK COPIED");
+                      try {
+                        await navigator.clipboard.writeText(url);
+                        showInteraction("SHARE LINK COPIED");
+                      } catch {
+                        showInteraction(`/o/${design.id}`);
+                      }
                     }}
                     className="pointer-events-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#232421]/12 bg-[#FCFBF8]/88 px-2.5 py-1 text-[11px] font-medium text-[#232421] transition hover:border-[#347252]/50 hover:bg-[#FCFBF8]"
                   >
@@ -1461,12 +1486,12 @@ export function MakeableWorkbench({
                       setIsPublishingStudio(true);
                       try {
                         const res = await handleAddToGallery(design);
-                        if (res?.sharePath) {
+                        if (res.status === "published" && res.sharePath) {
                           const newId = res.sharePath.replace(/^\/o\//, "");
                           setDesign((prev) => ({ ...prev, id: newId }));
                           showInteraction("PUBLISHED · LINK COPIED");
                         } else {
-                          showInteraction("SAVED TO GALLERY");
+                          showInteraction("SAVED LOCALLY ONLY");
                         }
                       } finally {
                         setIsPublishingStudio(false);
@@ -1482,7 +1507,7 @@ export function MakeableWorkbench({
                     ) : (
                       <>
                         <Globe className="size-3 text-[#FA511B]" />
-                        <span>Publish to Gallery</span>
+                        <span>{isDesignModified && starterIdSet.has(design.id) ? "Publish Remix" : "Publish to Gallery"}</span>
                       </>
                     )}
                   </button>

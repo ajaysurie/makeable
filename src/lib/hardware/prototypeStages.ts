@@ -214,20 +214,11 @@ function buildBenchSteps(
 
   const step1 = `Plug ${mcuName} into ${powerNote} and connect ${peripheralSummary} — ${connectPhrase}.${hasLoRa ? " Screw on the 915MHz antenna before applying power." : ""}`;
 
-  const stackLower = design.firmwareStack.toLowerCase();
-  const runtimeLabel = stackLower.includes("circuitpython")
-    ? "CircuitPython starter script"
-    : stackLower.includes("esphome")
-    ? "ESPHome / Arduino sketch"
-    : stackLower.includes("arduino")
-    ? "Arduino starter sketch"
-    : "starter firmware";
-
   const clashNote = hasI2cClash
     ? " (bridge A0 on the STEMMA encoder so it shifts to 0x37)"
     : "";
 
-  const step2 = `Flash the ${runtimeLabel} from the Wiring tab${clashNote} and watch the serial console to confirm every sensor and output responds cleanly.`;
+  const step2 = `Copy the Build Prompt below into Claude Code, Codex, or Cursor${clashNote} — it hands your coding agent these exact parts & pinouts so you can wire and run the firmware live over USB-C.`;
 
   const stage2CommitLabel = hasBattery
     ? `${design.printHoursEst.toFixed(1)}h / ${design.printGramsEst}g ${design.printFilament} print + battery`

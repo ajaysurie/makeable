@@ -66,7 +66,9 @@ export interface DiscoverForgeModalProps {
   byok: ByokSettings;
   drawerItems: string[];
   onSelectDesign: (design: DeviceDesign, openLiveShop?: boolean) => void;
-  onAddToGallery?: (design: DeviceDesign) => Promise<{ sharePath?: string } | void> | void;
+  onAddToGallery?: (
+    design: DeviceDesign,
+  ) => Promise<{ status: "published" | "local"; sharePath?: string } | void> | void;
   galleryIds?: Set<string>;
   serverStatus?: AiServerStatus | null;
   onQuotaUpdate?: (remaining: number, limit: number) => void;
@@ -166,12 +168,14 @@ function VisualConceptCard({
   isInGallery: boolean;
   compact?: boolean;
   onOpen: (design: DeviceDesign, shop: boolean) => void;
-  onAddToGallery?: (design: DeviceDesign) => Promise<{ sharePath?: string } | void> | void;
+  onAddToGallery?: (
+    design: DeviceDesign,
+  ) => Promise<{ status: "published" | "local"; sharePath?: string } | void> | void;
 }) {
   const [showHardware, setShowHardware] = useState(false);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
-  const [publishedLocal, setPublishedLocal] = useState(false);
+  const [publishState, setPublishState] = useState<"published" | "local" | null>(null);
   const { design, title, angle, pitch, estCostUsd, ritual, whyHardwareWins } = proposal;
   const finishMeta = MATERIAL_META[design.finish];
   const backdrop = design.backdropHex ?? FORM_BACKDROPS[design.form] ?? "#E3DFD6";
@@ -299,18 +303,18 @@ function VisualConceptCard({
             <button
               type="button"
               onClick={async () => {
-                if (publishing || isInGallery || publishedLocal) return;
+                if (publishing || isInGallery || publishState) return;
                 setPublishing(true);
                 try {
-                  await onAddToGallery(design);
-                  setPublishedLocal(true);
+                  const res = await onAddToGallery(design);
+                  setPublishState(res?.status === "published" ? "published" : "local");
                 } finally {
                   setPublishing(false);
                 }
               }}
-              disabled={isInGallery || publishedLocal || publishing}
+              disabled={isInGallery || Boolean(publishState) || publishing}
               className={`flex h-8.5 items-center justify-center gap-1 rounded-[10px] px-2.5 text-[11.5px] font-medium transition cursor-pointer ${
-                isInGallery || publishedLocal
+                isInGallery || publishState
                   ? "border border-[#347252]/30 bg-[#347252]/10 text-[#2A5E43] cursor-default"
                   : "tactile-key text-[#232421] disabled:opacity-60"
               }`}
@@ -320,10 +324,15 @@ function VisualConceptCard({
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FA511B]" />
                   <span>Publishing…</span>
                 </>
-              ) : isInGallery || publishedLocal ? (
+              ) : publishState === "published" || isInGallery ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
                   <span>Published</span>
+                </>
+              ) : publishState === "local" ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Saved locally</span>
                 </>
               ) : (
                 <>

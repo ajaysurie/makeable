@@ -30,10 +30,8 @@ import type {
   ShoppedSlotResult,
 } from "@/types/sourcing";
 import { FIRST_TIMER_TOOLKIT } from "@/data/components";
-import {
-  generateBomCsv,
-  generateFirmwareForDesign,
-} from "@/lib/hardware/bomEngine";
+import { generateBomCsv } from "@/lib/hardware/bomEngine";
+import { generateBuildBriefPrompt } from "@/lib/hardware/buildPrompt";
 import {
   buildPrototypePlan,
   isStage1Slot,
@@ -404,10 +402,9 @@ export function PartsBuyTab({
     benchCheckDoneCount === plan.worthPrintingChecks.length;
 
   const handleCopyBenchCode = async () => {
-    const snippet =
-      design.firmwareSnippet?.trim() || generateFirmwareForDesign(design);
+    const promptText = generateBuildBriefPrompt(design, analysis, activeStage);
     try {
-      await navigator.clipboard.writeText(snippet);
+      await navigator.clipboard.writeText(promptText);
       setCopiedBenchCode(true);
       window.setTimeout(() => setCopiedBenchCode(false), 1800);
     } catch {
@@ -416,9 +413,22 @@ export function PartsBuyTab({
   };
 
   const handleDownloadCsv = () => {
+    const filteredAnalysis: BomAnalysis =
+      activeStage === "desk-proof"
+        ? {
+            ...analysis,
+            lines: analysis.lines.filter((l) => stage1ComponentSet.has(l.component.id)),
+          }
+        : activeStage === "custom-pcb"
+          ? {
+              ...analysis,
+              lines: analysis.lines.filter((l) => !l.customPcbReplaced),
+            }
+          : analysis;
+
     const csv = liveShop
       ? buildLiveCsv(design, visibleSlots, swappedBySlot, drawerSet)
-      : generateBomCsv(analysis, design);
+      : generateBomCsv(filteredAnalysis, design);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -459,7 +469,9 @@ export function PartsBuyTab({
               const priceLabel =
                 stageId === "custom-pcb"
                   ? analysis.customPcb.assembled5Usd
-                  : `~$${Math.round(stage.partsUsd)}`;
+                  : isSelected && liveShop
+                    ? `$${Math.round(activePartsSubtotal)} live`
+                    : `~$${Math.round(stage.partsUsd)} est.`;
               return (
                 <button
                   key={stageId}
@@ -502,12 +514,46 @@ export function PartsBuyTab({
               </div>
 
               <p className="mt-2 text-[11.5px] leading-snug text-[#232421]">
-                Start here: test bare on your desk over USB-C for{" "}
+                Start bare on your desk over USB-C for{" "}
                 <span className="mono-num font-semibold text-[#225138]">
-                  ~${Math.round(activePartsSubtotal)}
+                  {liveShop
+                    ? `$${activePartsSubtotal.toFixed(2)} live`
+                    : `~$${Math.round(activePartsSubtotal)} est.`}
                 </span>{" "}
                 — zero 3D printing, 100% of these parts carry into Stage 2.
               </p>
+
+              {/* Immediate Stage 1 Action Row (above the fold!) */}
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                {onPeekBareParts && (
+                  <button
+                    type="button"
+                    onClick={onPeekBareParts}
+                    className="tactile-key inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium text-[#232421] cursor-pointer"
+                  >
+                    <Eye className="h-3 w-3 text-[#FA511B]" />
+                    <span>Peek Bare Parts in 3D</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBenchCode()}
+                  className="tactile-key-signal inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium cursor-pointer"
+                >
+                  {copiedBenchCode ? (
+                    <>
+                      <Check className="h-3 w-3" />
+                      <span>Prompt Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      <span>Copy Build Prompt</span>
+                    </>
+                  )}
+                </button>
+              </div>
 
               {/* 3 Numbered Bench Steps */}
               <ol className="mt-2.5 space-y-1.5">
@@ -606,43 +652,14 @@ export function PartsBuyTab({
                 </div>
               )}
 
-              {/* Stage 1 Action Row */}
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyBenchCode()}
-                  className="tactile-key inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium text-[#232421] cursor-pointer"
-                >
-                  {copiedBenchCode ? (
-                    <>
-                      <Check className="h-3 w-3 text-[#347252]" />
-                      <span className="text-[#347252]">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3 text-[#62635D]" />
-                      <span>Copy Bench Code</span>
-                    </>
-                  )}
-                </button>
-
-                {onPeekBareParts && (
-                  <button
-                    type="button"
-                    onClick={onPeekBareParts}
-                    className="tactile-key inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium text-[#232421] cursor-pointer"
-                  >
-                    <Eye className="h-3 w-3 text-[#FA511B]" />
-                    <span>Peek Bare Parts in 3D</span>
-                  </button>
-                )}
-
+              {/* Stage 1 Next Stage Link */}
+              <div className="mt-2 flex items-center justify-end">
                 <button
                   type="button"
                   onClick={() => handleSelectStage("printed-shell")}
-                  className="tactile-key-signal inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#AA3108] hover:underline cursor-pointer"
                 >
-                  <span>Next → Stage 2: Full Kit</span>
+                  <span>Next → Stage 2: Full Kit &amp; 3D Print</span>
                 </button>
               </div>
             </div>
@@ -1325,14 +1342,14 @@ export function PartsBuyTab({
       </div>
 
       {/* Pinned Footer */}
-      <div className="flex items-center justify-between gap-3 border-t border-[#232421]/10 bg-[#FCFBF8] px-4 py-3.5 sm:px-5">
+      <div className="flex items-center justify-between gap-2 border-t border-[#232421]/10 bg-[#FCFBF8] px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="engraved-label">
             {activeStage === "desk-proof"
-              ? "STAGE 1 DESK PROOF"
+              ? `STAGE 1 DESK PROOF · ${liveShop ? "LIVE" : "EST."}`
               : activeStage === "custom-pcb"
                 ? "EXTERNAL PARTS TOTAL"
-                : "STAGE 2 FULL KIT"}
+                : `STAGE 2 FULL KIT · ${liveShop ? "LIVE" : "EST."}`}
           </div>
           <div className="flex items-baseline gap-1.5">
             <span className="mono-num text-[17px] font-semibold text-[#232421]">
@@ -1345,14 +1362,35 @@ export function PartsBuyTab({
             )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleDownloadCsv}
-          className="tactile-key-signal inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12px] font-medium cursor-pointer sm:px-4"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span>Download BOM CSV</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            title="Download parts BOM as CSV"
+            className="tactile-key inline-flex h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-[11.5px] font-medium text-[#232421] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 text-[#62635D]" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyBenchCode()}
+            title="Copy ready-to-paste build prompt for Claude Code, Codex, or Cursor"
+            className="tactile-key-signal inline-flex h-[36px] items-center gap-1.5 rounded-xl px-3 text-[11.5px] font-medium cursor-pointer"
+          >
+            {copiedBenchCode ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Prompt</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
