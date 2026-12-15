@@ -1178,12 +1178,12 @@ function drawWaterMeter(
   sim: DeviceSimulationState,
   timeSec: number,
 ): void {
-  const pad = Math.round(w * 0.06);
+  const pad = Math.round(w * 0.065);
   const gallons = 48219 + Math.max(0, sim.completedCount * 3);
-  const leakSim = sim.completedCount % 3 === 1;
+  const leakSim = sim.completedCount % 3 === 2;
 
   ctx.fillStyle = p.muted;
-  ctx.font = `600 ${Math.round(h * 0.075)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.font = `600 ${Math.round(h * 0.062)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textBaseline = "top";
   ctx.fillText("WATER METER · AI CAM", pad, pad);
 
@@ -1191,22 +1191,22 @@ function drawWaterMeter(
   ctx.fillStyle = leakSim ? "#FA511B" : "#38BDF8";
   ctx.globalAlpha = pulse;
   ctx.beginPath();
-  ctx.arc(w - pad - 6, pad + h * 0.036, 6, 0, Math.PI * 2);
+  ctx.arc(w - pad - 6, pad + h * 0.032, 6, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
   ctx.fillStyle = p.fg;
-  ctx.font = `700 ${Math.round(h * 0.24)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.font = `700 ${Math.round(h * 0.168)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textBaseline = "middle";
-  ctx.fillText(`${gallons.toLocaleString("en-US")} GAL`, pad, h * 0.48);
+  ctx.fillText(`${gallons.toLocaleString("en-US")} GAL`, pad, h * 0.46);
 
-  ctx.fillStyle = leakSim ? "#FA511B" : p.secondary;
-  ctx.font = `700 ${Math.round(h * 0.1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillStyle = leakSim ? "#FA511B" : "#52C78E";
+  ctx.font = `700 ${Math.round(h * 0.072)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textBaseline = "bottom";
   ctx.fillText(
     leakSim ? "3AM FLOW ALERT · CHECK TOILET" : "0.0 GPM OVERNIGHT · NO LEAK",
     pad,
-    h - pad * 0.7,
+    h - pad * 0.75,
   );
 }
 
@@ -1219,7 +1219,7 @@ function drawPrintWatcher(
   timeSec: number,
 ): void {
   const pad = Math.round(w * 0.065);
-  const alertMode = !sim.isRunning || sim.completedCount % 3 === 1;
+  const alertMode = !sim.isRunning || sim.completedCount % 3 === 2;
 
   ctx.fillStyle = p.muted;
   ctx.font = `600 ${Math.round(h * 0.062)}px ui-monospace, SFMono-Regular, Menlo, monospace`;

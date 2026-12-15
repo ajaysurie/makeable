@@ -130,7 +130,7 @@ function defaultSimForDesign(design: DeviceDesign): DeviceSimulationState {
     const isDogFed = design.features?.gaugeUnitLabel === "DOG FED";
     return {
       ...INITIAL_SIM,
-      gaugeTarget: isDogFed ? 0.5 : 0.63,
+      gaugeTarget: isDogFed ? 0.1 : 0.63,
     };
   }
   if (design.form === "tray") {
